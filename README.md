@@ -155,7 +155,8 @@ Sent emails land in Mailpit at http://localhost:8025.
 
 Settings worth knowing in `appsettings.json`: `BusinessHours` (time zone, hours, working
 days, holidays as `MM-dd` or `yyyy-MM-dd`; holidays with moving dates must be added each
-year), `RateLimits`, and `Storage`.
+year), `RateLimits`, `Storage`, and `ClientIpHeader`. Set the last one only when a proxy in
+front of the app always overwrites that header; otherwise visitors could fake their address.
 
 ## REST API
 

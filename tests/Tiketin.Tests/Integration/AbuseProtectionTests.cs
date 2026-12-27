@@ -71,3 +71,38 @@ public class AbuseProtectionTests(StrictLimitsFactory factory) : IClassFixture<S
     private Task<HttpResponseMessage> LoginAsync(string email, string password)
         => factory.CreateClient().PostAsJsonAsync("/api/v1/auth/login", new { email, password });
 }
+
+public sealed class BehindCloudflareFactory : TiketinApiFactory
+{
+    protected override Dictionary<string, string?> Settings => new()
+    {
+        ["RateLimits:LoginPerMinute"] = "3",
+        ["ClientIpHeader"] = "CF-Connecting-IP"
+    };
+}
+
+public class ClientAddressTests(BehindCloudflareFactory factory) : IClassFixture<BehindCloudflareFactory>
+{
+    [DockerRequiredFact]
+    public async Task Each_visitor_has_their_own_limit_whichever_proxy_they_come_through()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            (await SignInAsync("198.51.100.1", proxy: $"10.0.0.{i}")).Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        (await SignInAsync("198.51.100.1", proxy: "10.0.0.9")).Should().Be(HttpStatusCode.TooManyRequests);
+        (await SignInAsync("198.51.100.2", proxy: "10.0.0.9")).Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task<HttpStatusCode> SignInAsync(string visitor, string proxy)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+        {
+            Content = JsonContent.Create(new { })
+        };
+        request.Headers.Add("CF-Connecting-IP", visitor);
+        request.Headers.Add("X-Forwarded-For", $"{visitor}, {proxy}");
+        return (await factory.CreateClient().SendAsync(request)).StatusCode;
+    }
+}
