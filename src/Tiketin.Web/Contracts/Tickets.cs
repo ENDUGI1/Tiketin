@@ -27,6 +27,9 @@ public class TicketListQuery
     public TicketPriority? Priority { get; init; }
     public Guid? Assignee { get; init; }
 
+    /// <summary>When true, only tickets without a technician.</summary>
+    public bool Unassigned { get; init; }
+
     /// <summary>Matches ticket number, title, or description (case-insensitive).</summary>
     public string? Search { get; init; }
 
@@ -43,14 +46,19 @@ public class TicketListQuery
     public int PageSize { get; init; } = 20;
 }
 
+// Version is the `version` of the ticket the caller last read. When supplied, the
+// change is refused with 409 if anyone has saved the ticket since.
+
 public record ChangeStatusRequest(
-    [Required, EnumDataType(typeof(TicketStatus))] TicketStatus Status);
+    [Required, EnumDataType(typeof(TicketStatus))] TicketStatus Status,
+    uint? Version = null);
 
 /// <summary>Null assignee unassigns the ticket (admin only).</summary>
-public record AssignTicketRequest(Guid? AssigneeId);
+public record AssignTicketRequest(Guid? AssigneeId, uint? Version = null);
 
 public record ChangePriorityRequest(
-    [Required, EnumDataType(typeof(TicketPriority))] TicketPriority Priority);
+    [Required, EnumDataType(typeof(TicketPriority))] TicketPriority Priority,
+    uint? Version = null);
 
 // ---------- Responses ----------
 
@@ -69,7 +77,8 @@ public record TicketListItem(
     string? AssigneeName,
     DateTimeOffset CreatedAt,
     DateTimeOffset? FirstResponseAt,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    uint Version);
 
 public record TicketDetailResponse(
     Guid Id,
@@ -94,6 +103,7 @@ public record TicketDetailResponse(
     string? SatisfactionNote,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
+    uint Version,
     IReadOnlyList<CommentResponse> Comments,
     IReadOnlyList<AttachmentResponse> Attachments);
 

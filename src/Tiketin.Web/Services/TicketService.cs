@@ -94,6 +94,11 @@ public class TicketService(
             tickets = tickets.Where(t => t.AssigneeId == query.Assignee);
         }
 
+        if (query.Unassigned)
+        {
+            tickets = tickets.Where(t => t.AssigneeId == null);
+        }
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var pattern = $"%{query.Search.Trim()}%";
@@ -125,7 +130,8 @@ public class TicketService(
                 t.Assignee != null ? t.Assignee.FullName : null,
                 t.CreatedAt,
                 t.FirstResponseAt,
-                t.ResolvedAt))
+                t.ResolvedAt,
+                t.Version))
             .ToListAsync(ct);
 
         return new PagedResponse<TicketListItem>(items, PageMeta.Create(query.Page, query.PageSize, total));
@@ -189,6 +195,7 @@ public class TicketService(
             ticket.SatisfactionNote,
             ticket.CreatedAt,
             ticket.UpdatedAt,
+            ticket.Version,
             comments,
             attachments);
     }
@@ -222,14 +229,6 @@ public class TicketService(
         };
         db.TicketComments.Add(comment);
 
-        // First visible staff response stops the SLA response clock.
-        if (actor.IsStaff && !request.IsInternal && ticket.FirstResponseAt is null)
-        {
-            ticket.FirstResponseAt = now;
-        }
-
-        ticket.UpdatedAt = now;
-
         db.TicketEvents.Add(new TicketEvent
         {
             TicketId = ticket.Id,
@@ -239,7 +238,20 @@ public class TicketService(
             CreatedAt = now
         });
 
+        // Posting a comment must never be refused, so the ticket row is touched with a
+        // direct UPDATE that skips the concurrency check. It still advances the version:
+        // a pending edit elsewhere has to be reviewed against the new comment. The first
+        // visible staff response stops the SLA response clock.
+        var stopsResponseClock = actor.IsStaff && !request.IsInternal;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
+        await db.Tickets
+            .Where(t => t.Id == ticketId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.UpdatedAt, now)
+                .SetProperty(t => t.FirstResponseAt,
+                    t => stopsResponseClock ? t.FirstResponseAt ?? now : t.FirstResponseAt), ct);
+        await transaction.CommitAsync(ct);
 
         var authorName = await db.Users
             .Where(u => u.Id == actor.UserId)
@@ -353,7 +365,7 @@ public class TicketService(
         ticket.SatisfactionNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         ticket.UpdatedAt = clock.GetUtcNow();
 
-        await db.SaveChangesAsync(ct);
+        await SaveTicketAsync(ct);
     }
 
     public async Task<IReadOnlyList<TicketEventResponse>> GetEventsAsync(
@@ -376,7 +388,8 @@ public class TicketService(
     }
 
     public async Task ChangeStatusAsync(
-        UserContext actor, Guid ticketId, TicketStatus newStatus, CancellationToken ct = default)
+        UserContext actor, Guid ticketId, TicketStatus newStatus, uint? expectedVersion = null,
+        CancellationToken ct = default)
     {
         if (!actor.IsStaff)
         {
@@ -388,8 +401,9 @@ public class TicketService(
             .SingleOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw new NotFoundException("Tiket tidak ditemukan.");
 
+        EnsureVersion(ticket, expectedVersion);
         ApplyStatusChange(ticket, newStatus, actor.UserId);
-        await db.SaveChangesAsync(ct);
+        await SaveTicketAsync(ct);
 
         if (newStatus == TicketStatus.Resolved)
         {
@@ -398,7 +412,8 @@ public class TicketService(
     }
 
     public async Task AssignAsync(
-        UserContext actor, Guid ticketId, Guid? assigneeId, CancellationToken ct = default)
+        UserContext actor, Guid ticketId, Guid? assigneeId, uint? expectedVersion = null,
+        CancellationToken ct = default)
     {
         if (!actor.IsStaff)
         {
@@ -412,6 +427,8 @@ public class TicketService(
         }
 
         var ticket = await LoadTicketAsync(ticketId, ct);
+
+        EnsureVersion(ticket, expectedVersion);
 
         if (ticket.Status is TicketStatus.Closed)
         {
@@ -449,7 +466,7 @@ public class TicketService(
             CreatedAt = now
         });
 
-        await db.SaveChangesAsync(ct);
+        await SaveTicketAsync(ct);
 
         if (assignee is not null && assignee.Id != actor.UserId)
         {
@@ -458,7 +475,8 @@ public class TicketService(
     }
 
     public async Task ChangePriorityAsync(
-        UserContext actor, Guid ticketId, TicketPriority priority, CancellationToken ct = default)
+        UserContext actor, Guid ticketId, TicketPriority priority, uint? expectedVersion = null,
+        CancellationToken ct = default)
     {
         if (!actor.IsStaff)
         {
@@ -466,6 +484,8 @@ public class TicketService(
         }
 
         var ticket = await LoadTicketAsync(ticketId, ct);
+
+        EnsureVersion(ticket, expectedVersion);
 
         if (ticket.Priority == priority)
         {
@@ -487,7 +507,7 @@ public class TicketService(
             CreatedAt = now
         });
 
-        await db.SaveChangesAsync(ct);
+        await SaveTicketAsync(ct);
     }
 
     public async Task ReopenAsync(UserContext actor, Guid ticketId, CancellationToken ct = default)
@@ -525,7 +545,7 @@ public class TicketService(
             CreatedAt = now
         });
 
-        await db.SaveChangesAsync(ct);
+        await SaveTicketAsync(ct);
     }
 
     /// <summary>Applies a validated status change and its side effects. Does not save.</summary>
@@ -578,6 +598,31 @@ public class TicketService(
     {
         return await db.Tickets.SingleOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw new NotFoundException("Tiket tidak ditemukan.");
+    }
+
+    private const string ConflictMessage =
+        "Tiket ini baru saja diubah orang lain. Periksa data terbaru, lalu ulangi perubahan Anda.";
+
+    private static void EnsureVersion(Ticket ticket, uint? expectedVersion)
+    {
+        if (expectedVersion is not null && ticket.Version != expectedVersion)
+        {
+            throw new ConflictException(ConflictMessage);
+        }
+    }
+
+    /// <summary>Saves a ticket edit; a write that landed after our read becomes a conflict.</summary>
+    private async Task SaveTicketAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw new ConflictException(ConflictMessage);
+        }
     }
 
     private static void EnsureCanView(UserContext actor, Ticket ticket)

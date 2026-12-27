@@ -6,13 +6,17 @@ namespace Tiketin.Web.Data;
 
 /// <summary>
 /// Idempotent seeder. Roles and categories are always ensured; demo users and demo
-/// content are seeded in Development only.
+/// content are seeded in Development, or anywhere SeedDemo=true (portfolio deploys).
 /// </summary>
 public static class DbSeeder
 {
     public const string DevPassword = "Tiketin123!";
 
     public static readonly string[] Roles = ["Admin", "Technician", "Employee"];
+
+    /// <summary>True when this host runs with the public demo accounts and content.</summary>
+    public static bool IsDemo(IConfiguration configuration, bool isDevelopment)
+        => isDevelopment || configuration.GetValue<bool>("SeedDemo");
 
     public static async Task SeedAsync(IServiceProvider services, bool isDevelopment)
     {
@@ -34,15 +38,14 @@ public static class DbSeeder
 
         var configuration = services.GetRequiredService<IConfiguration>();
 
-        // SeedDemo opts a production host into the demo dataset (portfolio deploys).
-        if (isDevelopment || configuration.GetValue<bool>("SeedDemo"))
+        if (IsDemo(configuration, isDevelopment))
         {
             await SeedUsersAsync(userManager);
 
             // Integration tests set SkipDemoSeed: they need users, not demo content.
             if (!configuration.GetValue<bool>("SkipDemoSeed"))
             {
-                await DemoDataSeeder.SeedAsync(db);
+                await DemoDataSeeder.SeedAsync(db, DateTimeOffset.UtcNow);
             }
         }
         else

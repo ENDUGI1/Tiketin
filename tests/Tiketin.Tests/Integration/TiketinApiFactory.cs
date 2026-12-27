@@ -4,17 +4,29 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Tiketin.Tests.Integration;
 
 /// <summary>
-/// Boots the real app against a disposable Postgres 16 container. The app runs
-/// its own migrations and seeds roles, demo users, and categories on startup.
+/// Boots the real app against a disposable Postgres 16: a container, or a throwaway
+/// database on the server in TIKETIN_TEST_POSTGRES. The app runs its own migrations
+/// and seeds roles, demo users, and categories on startup.
 /// </summary>
 public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
+    /// <summary>Connection string whose user may create databases; null means use Docker.</summary>
+    public static string? ExternalServer { get; } =
+        Environment.GetEnvironmentVariable("TIKETIN_TEST_POSTGRES") is { Length: > 0 } value ? value : null;
+
+    private readonly string _database = $"tiketin_test_{Guid.NewGuid():N}";
+
+    private string ConnectionString => _postgres is not null
+        ? _postgres.GetConnectionString()
+        : new NpgsqlConnectionStringBuilder(ExternalServer) { Database = _database }.ConnectionString;
+
+    private readonly PostgreSqlContainer? _postgres = ExternalServer is not null ? null : new PostgreSqlBuilder()
         .WithImage("postgres:16-alpine")
         .WithDatabase("tiketin_test")
         .WithUsername("tiketin")
@@ -28,7 +40,7 @@ public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLi
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = _postgres.GetConnectionString(),
+                ["ConnectionStrings:Default"] = ConnectionString,
                 ["SkipDemoSeed"] = "true",
                 ["Jwt:SigningKey"] = "integration-test-signing-key-0123456789abcdef"
             });
@@ -37,13 +49,33 @@ public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLi
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        if (_postgres is not null)
+        {
+            await _postgres.StartAsync();
+            return;
+        }
+
+        await ExecuteOnServerAsync($"CREATE DATABASE {_database}");
     }
 
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
-        await _postgres.DisposeAsync();
+        if (_postgres is not null)
+        {
+            await _postgres.DisposeAsync();
+            return;
+        }
+
+        await ExecuteOnServerAsync($"DROP DATABASE IF EXISTS {_database} WITH (FORCE)");
+    }
+
+    private static async Task ExecuteOnServerAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(ExternalServer);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>HttpClient authenticated as the given seeded user via the JWT login endpoint.</summary>

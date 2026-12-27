@@ -48,6 +48,7 @@ public class QueueModel(
             Category = Category,
             Priority = Priority,
             Assignee = Assigned == "me" ? Actor.UserId : null,
+            Unassigned = Assigned == "none",
             ActiveOnly = Status is null,
             QueueOrder = true,
             Page = Math.Max(1, P),
@@ -56,28 +57,19 @@ public class QueueModel(
 
         var result = await ticketService.ListAsync(Actor, query, ct);
 
-        var rows = result.Data.Select(t => new QueueRow(
+        Rows = result.Data.Select(t => new QueueRow(
             t, slaService.Compute(t.CreatedAt, t.FirstResponseAt, t.ResolvedAt,
-                t.SlaResponseMinutes, t.SlaResolutionMinutes)));
-
-        // "Belum ditugaskan" filter is applied in-page: the API-level filter only
-        // supports a concrete assignee id.
-        if (Assigned == "none")
-        {
-            rows = rows.Where(r => r.Ticket.AssigneeName is null);
-        }
-
-        Rows = rows.ToList();
+                t.SlaResponseMinutes, t.SlaResolutionMinutes))).ToList();
         Meta = result.Meta;
     }
 
-    public async Task<IActionResult> OnPostClaimAsync(Guid id, CancellationToken ct)
+    public async Task<IActionResult> OnPostClaimAsync(Guid id, uint? version, CancellationToken ct)
     {
         try
         {
-            await ticketService.AssignAsync(Actor, id, Actor.UserId, ct);
+            await ticketService.AssignAsync(Actor, id, Actor.UserId, version, ct);
         }
-        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException)
+        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException or ConflictException)
         {
             TempData["QueueError"] = ex.Message;
         }

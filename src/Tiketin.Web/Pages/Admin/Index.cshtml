@@ -28,8 +28,8 @@
     </div>
     <div class="card">
         <p class="text-xs text-3">SLA respon (30 hari)</p>
-        <p class="mono" style="font-size: 1.75rem; font-weight: 600; @(Model.Sla.ResponseRate < 80 ? "color: var(--status-critical);" : "")">@Model.Sla.ResponseRate%</p>
-        <p class="text-xs text-2">penyelesaian @Model.Sla.ResolutionRate%</p>
+        <p class="mono" style="font-size: 1.75rem; font-weight: 600; @(Model.Sla.ResponseRate < 80 ? "color: var(--status-critical);" : "")">@(Model.Sla.ResponseRate is { } response ? $"{response}%" : "-")</p>
+        <p class="text-xs text-2">@(Model.Sla.ResolutionRate is { } resolution ? $"penyelesaian {resolution}%" : "belum ada tiket yang terukur")</p>
     </div>
     <div class="card">
         <p class="text-xs text-3">Rata-rata kepuasan</p>

@@ -14,6 +14,7 @@ public class DomainExceptionHandler(IProblemDetailsService problemDetailsService
         {
             NotFoundException => (StatusCodes.Status404NotFound, "Resource not found"),
             ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
+            ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
             DomainRuleException => (StatusCodes.Status400BadRequest, "Business rule violation"),
             _ => (0, string.Empty)
         };

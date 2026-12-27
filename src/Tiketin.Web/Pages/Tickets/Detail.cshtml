@@ -88,9 +88,11 @@
                             <span>
                                 @UiText.EventLabel(e.EventType)@(e.ActorName is not null ? $" oleh {e.ActorName}" : "")@(
                                     e.EventType == TicketEventType.StatusChanged && e.OldValue is not null
-                                        ? $": {e.OldValue} menjadi {e.NewValue}"
-                                        : e.EventType is TicketEventType.Assigned or TicketEventType.PriorityChanged && e.NewValue is not null
-                                            ? $": {e.NewValue}"
+                                        ? $": {UiText.StatusLabel(e.OldValue)} menjadi {UiText.StatusLabel(e.NewValue)}"
+                                        : e.EventType == TicketEventType.PriorityChanged && e.NewValue is not null
+                                            ? $": {UiText.PriorityLabel(e.NewValue)}"
+                                        : e.EventType == TicketEventType.Assigned && e.NewValue is not null
+                                            ? $": {(e.NewValue == "unassigned" ? "tidak ditugaskan" : e.NewValue)}"
                                             : "")
                             </span>
                         </div>
@@ -108,10 +110,10 @@
                               placeholder="Tulis pembaruan atau pertanyaan"></textarea>
                     <span class="field__error" asp-validation-for="Comment.Body"></span>
                 </div>
-                <div class="flex-between">
-                    <div class="flex">
+                <div class="flex-between" style="flex-wrap: wrap; gap: calc(var(--space) * 3);">
+                    <div class="flex" style="flex-wrap: wrap; min-width: 0;">
                         <input class="field__input" type="file" asp-for="Comment.Attachment"
-                               accept="image/*,application/pdf" style="width: auto; padding: calc(var(--space) * 1);" />
+                               accept="image/*,application/pdf" style="width: auto; max-width: 100%; padding: calc(var(--space) * 1);" />
                         @if (Model.Actor.IsStaff)
                         {
                             <label class="flex text-sm text-2" style="cursor: pointer;">
@@ -120,7 +122,7 @@
                             </label>
                         }
                     </div>
-                    <button type="submit" class="btn btn--primary">Kirim</button>
+                    <button type="submit" class="btn btn--primary" style="margin-left: auto;">Kirim</button>
                 </div>
             </form>
         }
@@ -165,6 +167,7 @@
                 @if (Model.AllowedStatuses.Count > 0)
                 {
                     <form method="post" asp-page-handler="Status" class="flex">
+                        <input type="hidden" name="version" value="@t.Version" />
                         <select class="field__select" name="status" aria-label="Status baru" style="flex:1;">
                             @foreach (var s in Model.AllowedStatuses)
                             {
@@ -177,6 +180,7 @@
                 @if (Model.Actor.IsAdmin)
                 {
                     <form method="post" asp-page-handler="Assign" class="flex">
+                        <input type="hidden" name="version" value="@t.Version" />
                         <select class="field__select" name="assigneeId" aria-label="Pilih teknisi" style="flex:1;">
                             <option value="">Tidak ditugaskan</option>
                             @foreach (var tech in Model.Technicians)
@@ -190,11 +194,13 @@
                 else if (t.AssigneeId != Model.Actor.UserId && t.Status != TicketStatus.Closed)
                 {
                     <form method="post" asp-page-handler="Assign">
+                        <input type="hidden" name="version" value="@t.Version" />
                         <input type="hidden" name="assigneeId" value="@Model.Actor.UserId" />
                         <button type="submit" class="btn btn--secondary btn--sm" style="width:100%;">Tangani tiket ini</button>
                     </form>
                 }
                 <form method="post" asp-page-handler="Priority" class="flex">
+                    <input type="hidden" name="version" value="@t.Version" />
                     <select class="field__select" name="priority" aria-label="Prioritas baru" style="flex:1;">
                         @foreach (var p in new[] { TicketPriority.Low, TicketPriority.Medium, TicketPriority.High, TicketPriority.Critical })
                         {

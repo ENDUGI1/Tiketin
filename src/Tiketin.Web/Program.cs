@@ -114,6 +114,7 @@ builder.Services.AddScoped<IKbService, KbService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddHostedService<Tiketin.Web.BackgroundJobs.AutoCloseResolvedTicketsJob>();
+builder.Services.AddHostedService<Tiketin.Web.BackgroundJobs.DemoRefreshJob>();
 
 // --- Swagger ---
 builder.Services.AddEndpointsApiExplorer();

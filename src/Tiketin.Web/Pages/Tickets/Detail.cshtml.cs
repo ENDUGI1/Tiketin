@@ -89,7 +89,7 @@ public class DetailModel(
 
             return Redirect($"/tickets/{id}");
         }
-        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException)
+        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException or ConflictException)
         {
             ErrorMessage = ex.Message;
             await LoadAsync(id, ct);
@@ -114,7 +114,7 @@ public class DetailModel(
                 new RateTicketRequest(Rating.Value.Value, Rating.Note), ct);
             return Redirect($"/tickets/{id}");
         }
-        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException)
+        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException or ConflictException)
         {
             ErrorMessage = ex.Message;
             await LoadAsync(id, ct);
@@ -122,14 +122,14 @@ public class DetailModel(
         }
     }
 
-    public async Task<IActionResult> OnPostStatusAsync(Guid id, TicketStatus status, CancellationToken ct)
-        => await RunActionAsync(id, ct, () => ticketService.ChangeStatusAsync(Actor, id, status, ct));
+    public async Task<IActionResult> OnPostStatusAsync(Guid id, TicketStatus status, uint? version, CancellationToken ct)
+        => await RunActionAsync(id, ct, () => ticketService.ChangeStatusAsync(Actor, id, status, version, ct));
 
-    public async Task<IActionResult> OnPostAssignAsync(Guid id, Guid? assigneeId, CancellationToken ct)
-        => await RunActionAsync(id, ct, () => ticketService.AssignAsync(Actor, id, assigneeId, ct));
+    public async Task<IActionResult> OnPostAssignAsync(Guid id, Guid? assigneeId, uint? version, CancellationToken ct)
+        => await RunActionAsync(id, ct, () => ticketService.AssignAsync(Actor, id, assigneeId, version, ct));
 
-    public async Task<IActionResult> OnPostPriorityAsync(Guid id, TicketPriority priority, CancellationToken ct)
-        => await RunActionAsync(id, ct, () => ticketService.ChangePriorityAsync(Actor, id, priority, ct));
+    public async Task<IActionResult> OnPostPriorityAsync(Guid id, TicketPriority priority, uint? version, CancellationToken ct)
+        => await RunActionAsync(id, ct, () => ticketService.ChangePriorityAsync(Actor, id, priority, version, ct));
 
     public async Task<IActionResult> OnPostReopenAsync(Guid id, CancellationToken ct)
         => await RunActionAsync(id, ct, () => ticketService.ReopenAsync(Actor, id, ct));
@@ -143,7 +143,7 @@ public class DetailModel(
             await action();
             return Redirect($"/tickets/{id}");
         }
-        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException)
+        catch (Exception ex) when (ex is DomainRuleException or ForbiddenException or ConflictException)
         {
             ErrorMessage = ex.Message;
             await LoadAsync(id, ct);
