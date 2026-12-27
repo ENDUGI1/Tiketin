@@ -15,6 +15,14 @@ public static class UiText
         _ => status.ToString()
     };
 
+    /// <summary>Label for a status stored by name in the audit trail.</summary>
+    public static string StatusLabel(string? name)
+        => Enum.TryParse<TicketStatus>(name, out var status) ? StatusLabel(status) : name ?? "-";
+
+    /// <summary>Label for a priority stored by name in the audit trail.</summary>
+    public static string PriorityLabel(string? name)
+        => Enum.TryParse<TicketPriority>(name, out var priority) ? PriorityLabel(priority) : name ?? "-";
+
     public static string StatusCss(TicketStatus status) => status switch
     {
         TicketStatus.Open => "status--open",

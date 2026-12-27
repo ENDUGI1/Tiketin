@@ -17,17 +17,18 @@ public record SlaCategoryRate(
     long Measured,
     long ResponseMet,
     long ResolutionMet,
-    double ResponseRate,
-    double ResolutionRate);
+    double? ResponseRate,
+    double? ResolutionRate);
 
 /// <summary>
 /// SLA attainment over the last 30 days, computed on read. A ticket counts toward
-/// a clock once that clock has concluded (completed or past its deadline).
+/// a clock once that clock has concluded (completed or past its deadline). A rate is
+/// null when no clock has concluded yet.
 /// </summary>
 public record SlaReportResponse(
     long MeasuredTickets,
-    double ResponseRate,
-    double ResolutionRate,
+    double? ResponseRate,
+    double? ResolutionRate,
     IReadOnlyList<SlaCategoryRate> ByCategory);
 
 public record TechnicianPerformance(

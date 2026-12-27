@@ -34,4 +34,35 @@
             Masuk
         </button>
     </form>
+
+    @if (Model.ShowDemoAccounts)
+    {
+        <div style="margin-top: calc(var(--space) * 5); padding-top: calc(var(--space) * 4); border-top: 1px solid var(--border);">
+            <p class="text-2 text-sm" style="margin-bottom: calc(var(--space) * 2);">
+                Ini versi demo. Pilih akun untuk mengisi formulir.
+            </p>
+            <div class="flex">
+                @foreach (var (role, email) in Tiketin.Web.Pages.Auth.LoginModel.DemoAccounts)
+                {
+                    <button type="button" class="btn btn--secondary btn--sm" style="flex: 1;"
+                            data-demo-email="@email">@role</button>
+                }
+            </div>
+        </div>
+    }
 </div>
+
+@section Scripts {
+    @if (Model.ShowDemoAccounts)
+    {
+        <script>
+            document.querySelectorAll("[data-demo-email]").forEach(function (button) {
+                button.addEventListener("click", function () {
+                    document.getElementById("Input_Email").value = button.dataset.demoEmail;
+                    document.getElementById("Input_Password").value = "@Tiketin.Web.Data.DbSeeder.DevPassword";
+                    document.querySelector(".auth__card form button[type=submit]").focus();
+                });
+            });
+        </script>
+    }
+}

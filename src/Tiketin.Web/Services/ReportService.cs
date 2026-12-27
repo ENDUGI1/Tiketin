@@ -170,6 +170,6 @@ public class ReportService(AppDbContext db, ISlaService slaService, TimeProvider
             .ToList();
     }
 
-    private static double Rate(long met, long total)
-        => total == 0 ? 0 : Math.Round(met * 100.0 / total, 1);
+    private static double? Rate(long met, long total)
+        => total == 0 ? null : Math.Round(met * 100.0 / total, 1);
 }

@@ -1,21 +1,36 @@
 using Microsoft.EntityFrameworkCore;
 using Tiketin.Web.Domain;
+using Tiketin.Web.Infrastructure;
+using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.Data;
 
 /// <summary>
-/// Development-only demo content: ~40 tickets spread over the last 60 days with a
-/// realistic status mix (mostly closed, some SLA breaches, some ratings) and 8
-/// Indonesian KB articles. Idempotent: skipped when tickets already exist.
+/// Demo content (Development, or SeedDemo=true): ~40 tickets spread over the last 60
+/// days with a realistic status mix (mostly closed, some SLA breaches, some ratings)
+/// and 8 Indonesian KB articles. Seeding is skipped when tickets already exist;
+/// <see cref="RefreshAsync"/> then keeps that content current as time passes.
 /// </summary>
 public static class DemoDataSeeder
 {
     // Fixed seed so demo data is reproducible across machines.
     private const int RandomSeed = 20260705;
 
+    /// <summary>A refresh does nothing until the newest demo ticket is this old.</summary>
+    private static readonly TimeSpan RefreshAfter = TimeSpan.FromHours(12);
+
+    /// <summary>Demo tickets nobody touched for this long get finished by a refresh.</summary>
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromDays(3);
+
+    private const int MaxBackfillDays = 60;
+    private const int BusyQueueTickets = 6;
+
+    private sealed record DemoStaff(AppUser Admin, IReadOnlyList<AppUser> Technicians);
+
     private record TicketSpec(string Title, string Description, string Category, TicketPriority Priority);
 
-    public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
+    public static async Task SeedAsync(
+        AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
     {
         if (await db.Tickets.AnyAsync(ct))
         {
@@ -23,24 +38,10 @@ public static class DemoDataSeeder
         }
 
         var random = new Random(RandomSeed);
-        var now = DateTimeOffset.UtcNow;
 
         var categories = await db.Categories.ToDictionaryAsync(c => c.Name, ct);
-        var users = await db.Users.ToListAsync(ct);
-        var roleByUser = await (
-            from ur in db.UserRoles
-            join r in db.Roles on ur.RoleId equals r.Id
-            select new { ur.UserId, r.Name }).ToListAsync(ct);
-
-        var technicians = users
-            .Where(u => roleByUser.Any(x => x.UserId == u.Id && x.Name == "Technician"))
-            .ToList();
-        var employees = users
-            .Where(u => roleByUser.Any(x => x.UserId == u.Id && x.Name == "Employee"))
-            .ToList();
-        var admin = users.Single(u => roleByUser.Any(x => x.UserId == u.Id && x.Name == "Admin"));
-
-        if (technicians.Count == 0 || employees.Count == 0)
+        var (staffOrNull, employees) = await LoadPeopleAsync(db, ct);
+        if (staffOrNull is not { } staff || employees.Count == 0)
         {
             return; // user seed did not run; nothing sensible to do
         }
@@ -52,10 +53,6 @@ public static class DemoDataSeeder
         var specs = TicketSpecs();
         for (var i = 0; i < specs.Length; i++)
         {
-            var spec = specs[i];
-            var category = categories[spec.Category];
-            var reporter = employees[random.Next(employees.Count)];
-
             // Spread creation over the last 60 days, biased toward recent weeks.
             // The last few specs stay minutes old (inside every response SLA) so
             // the queue always shows live countdowns next to the breached ones.
@@ -63,110 +60,24 @@ public static class DemoDataSeeder
             var createdAt = isFresh
                 ? now.AddMinutes(-random.Next(10, 70))
                 : now.AddDays(-Math.Pow(random.NextDouble(), 2.2) * 60).AddMinutes(-random.Next(0, 540));
-            var ageDays = (now - createdAt).TotalDays;
 
             var yearMonth = createdAt.UtcDateTime.ToString("yyyyMM");
             monthCounters[yearMonth] = monthCounters.GetValueOrDefault(yearMonth) + 1;
 
-            var ticket = new Ticket
-            {
-                Id = Guid.NewGuid(),
-                TicketNumber = $"TKT-{yearMonth}-{monthCounters[yearMonth]:D4}",
-                Title = spec.Title,
-                Description = spec.Description,
-                CategoryId = category.Id,
-                Priority = spec.Priority,
-                Status = TicketStatus.Open,
-                ReporterId = reporter.Id,
-                CreatedAt = createdAt
-            };
-
-            events.Add(NewEvent(ticket, reporter.Id, TicketEventType.Created, null, ticket.TicketNumber, createdAt));
-
-            // Older tickets are overwhelmingly finished; recent ones mixed.
-            var roll = random.NextDouble();
-            var target = ageDays switch
-            {
-                > 14 => roll < 0.82 ? TicketStatus.Closed : TicketStatus.Resolved,
-                > 5 => roll < 0.45 ? TicketStatus.Closed
-                     : roll < 0.70 ? TicketStatus.Resolved
-                     : roll < 0.85 ? TicketStatus.InProgress
-                     : TicketStatus.Open,
-                _ => roll < 0.20 ? TicketStatus.Resolved
-                     : roll < 0.55 ? TicketStatus.InProgress
-                     : TicketStatus.Open
-            };
-
-            if (target != TicketStatus.Open)
-            {
-                var technician = technicians[random.Next(technicians.Count)];
-                var assignedAt = createdAt.AddMinutes(random.Next(5, 180));
-                ticket.AssigneeId = technician.Id;
-                events.Add(NewEvent(ticket, admin.Id, TicketEventType.Assigned, null, technician.FullName, assignedAt));
-
-                // ~25% of handled tickets breach the response SLA.
-                var responseFactor = random.NextDouble() < 0.25
-                    ? 1.1 + random.NextDouble()
-                    : 0.15 + random.NextDouble() * 0.7;
-                ticket.FirstResponseAt = createdAt.AddMinutes(category.SlaResponseMinutes * responseFactor);
-
-                var inProgressAt = ticket.FirstResponseAt.Value;
-                events.Add(NewEvent(ticket, technician.Id, TicketEventType.StatusChanged,
-                    nameof(TicketStatus.Open), nameof(TicketStatus.InProgress), inProgressAt));
-                ticket.Status = TicketStatus.InProgress;
-
-                if (target is TicketStatus.Resolved or TicketStatus.Closed)
-                {
-                    // ~20% breach the resolution SLA.
-                    var resolutionFactor = random.NextDouble() < 0.20
-                        ? 1.1 + random.NextDouble() * 1.5
-                        : 0.2 + random.NextDouble() * 0.7;
-                    var resolvedAt = createdAt.AddMinutes(category.SlaResolutionMinutes * resolutionFactor);
-                    if (resolvedAt <= inProgressAt)
-                    {
-                        resolvedAt = inProgressAt.AddMinutes(random.Next(30, 240));
-                    }
-
-                    ticket.Status = TicketStatus.Resolved;
-                    ticket.ResolvedAt = resolvedAt;
-                    events.Add(NewEvent(ticket, technician.Id, TicketEventType.StatusChanged,
-                        nameof(TicketStatus.InProgress), nameof(TicketStatus.Resolved), resolvedAt));
-
-                    if (random.NextDouble() < 0.6)
-                    {
-                        ticket.SatisfactionRating = (short)(random.NextDouble() < 0.75
-                            ? random.Next(4, 6)
-                            : random.Next(2, 4));
-                        ticket.SatisfactionNote = ticket.SatisfactionRating >= 4
-                            ? RatingNotes[random.Next(RatingNotes.Length)]
-                            : null;
-                    }
-
-                    if (target == TicketStatus.Closed)
-                    {
-                        var closedAt = resolvedAt.AddDays(7);
-                        ticket.Status = TicketStatus.Closed;
-                        ticket.ClosedAt = closedAt > now ? now : closedAt;
-                        events.Add(NewEvent(ticket, null, TicketEventType.StatusChanged,
-                            nameof(TicketStatus.Resolved), nameof(TicketStatus.Closed), ticket.ClosedAt.Value));
-                    }
-                }
-
-                ticket.UpdatedAt = events.Where(e => e.TicketId == ticket.Id).Max(e => e.CreatedAt);
-            }
-
-            tickets.Add(ticket);
+            tickets.Add(BuildTicket(
+                specs[i], TicketNumberGenerator.Format(yearMonth, monthCounters[yearMonth]),
+                categories[specs[i].Category], employees[random.Next(employees.Count)],
+                staff, createdAt, now, random, events));
         }
 
         db.Tickets.AddRange(tickets);
         db.TicketEvents.AddRange(events);
         await db.SaveChangesAsync(ct);
 
-        // Runtime numbers continue after the seeded ones for the current month.
-        var currentMonth = now.UtcDateTime.ToString("yyyyMM");
-        if (monthCounters.TryGetValue(currentMonth, out var used))
+        // Numbers generated later continue after the seeded ones, in every seeded month.
+        foreach (var (yearMonth, used) in monthCounters)
         {
-            var sequence = $"ticket_seq_{currentMonth}";
+            var sequence = $"ticket_seq_{yearMonth}";
             // EF1002: identifier comes from a date format string, not user input.
 #pragma warning disable EF1002
             await db.Database.ExecuteSqlRawAsync($"CREATE SEQUENCE IF NOT EXISTS {sequence}", ct);
@@ -174,7 +85,242 @@ public static class DemoDataSeeder
 #pragma warning restore EF1002
         }
 
-        await SeedKbArticlesAsync(db, categories, technicians, random, now, ct);
+        await SeedKbArticlesAsync(db, categories, staff.Technicians, random, now, ct);
+    }
+
+    /// <summary>
+    /// Keeps a long-running demo looking alive: fills the days since the newest demo
+    /// ticket (about one ticket a day, at most 60 days back), adds two minutes-old ones,
+    /// and finishes demo tickets that were left hanging. Only tickets whose title comes
+    /// from the demo set are changed, and nothing is ever deleted.
+    /// </summary>
+    /// <returns>Number of tickets added; 0 when the demo is still current.</returns>
+    public static async Task<int> RefreshAsync(
+        AppDbContext db, ITicketNumberGenerator numbers, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var specs = TicketSpecs();
+        var titles = specs.Select(s => s.Title).ToList();
+        var demoTickets = db.Tickets.Where(t => titles.Contains(t.Title));
+
+        var newest = await demoTickets.MaxAsync(t => (DateTimeOffset?)t.CreatedAt, ct);
+        if (newest is null || now - newest < RefreshAfter)
+        {
+            return 0;
+        }
+
+        var (staff, employees) = await LoadPeopleAsync(db, ct);
+        if (staff is null || employees.Count == 0)
+        {
+            return 0;
+        }
+
+        var random = new Random();
+        var events = new List<TicketEvent>();
+
+        var staleBefore = now - StaleAfter;
+        var stale = await demoTickets
+            .Where(t => t.Status == TicketStatus.Open
+                        || t.Status == TicketStatus.InProgress
+                        || t.Status == TicketStatus.Reopened)
+            .Where(t => (t.UpdatedAt ?? t.CreatedAt) < staleBefore)
+            .ToListAsync(ct);
+        foreach (var ticket in stale)
+        {
+            FinishStaleTicket(ticket, staff, now, random, events);
+        }
+
+        // Prefer problems that have not come up in the last month.
+        var recentSince = now.AddDays(-30);
+        var recentTitles = await demoTickets
+            .Where(t => t.CreatedAt >= recentSince)
+            .Select(t => t.Title)
+            .ToListAsync(ct);
+        var pool = specs
+            .OrderBy(s => recentTitles.Contains(s.Title))
+            .ThenBy(_ => random.Next())
+            .ToArray();
+
+        var backfillFrom = newest.Value > now.AddDays(-MaxBackfillDays)
+            ? newest.Value
+            : now.AddDays(-MaxBackfillDays);
+        var gap = now - backfillFrom;
+        var createdTimes = Enumerable.Range(0, (int)gap.TotalDays)
+            .Select(_ => backfillFrom + gap * random.NextDouble())
+            // After a long gap, a few extra from the last two days keep the queue busy.
+            .Concat(Enumerable.Range(0, gap > StaleAfter ? BusyQueueTickets : 0)
+                .Select(_ => now.AddHours(-random.Next(3, 48))))
+            .Append(now.AddMinutes(-random.Next(5, 15)))
+            .Append(now.AddMinutes(-random.Next(15, 25)))
+            .Order()
+            .ToList();
+
+        var categories = await db.Categories.ToDictionaryAsync(c => c.Name, ct);
+        for (var i = 0; i < createdTimes.Count; i++)
+        {
+            var spec = pool[i % pool.Length];
+            db.Tickets.Add(BuildTicket(
+                spec, await numbers.NextAsync(createdTimes[i], ct),
+                categories[spec.Category], employees[random.Next(employees.Count)],
+                staff, createdTimes[i], now, random, events));
+        }
+
+        db.TicketEvents.AddRange(events);
+        await db.SaveChangesAsync(ct);
+        return createdTimes.Count;
+    }
+
+    /// <summary>Resolves a forgotten ticket a few hours after its last activity.</summary>
+    private static void FinishStaleTicket(
+        Ticket ticket, DemoStaff staff, DateTimeOffset now, Random random, List<TicketEvent> events)
+    {
+        var at = ticket.UpdatedAt ?? ticket.CreatedAt;
+        var technicianId = ticket.AssigneeId;
+        if (technicianId is null)
+        {
+            var technician = staff.Technicians[random.Next(staff.Technicians.Count)];
+            technicianId = ticket.AssigneeId = technician.Id;
+            at = at.AddMinutes(random.Next(5, 40));
+            events.Add(NewEvent(ticket, staff.Admin.Id, TicketEventType.Assigned, null, technician.FullName, at));
+        }
+
+        if (ticket.Status != TicketStatus.InProgress)
+        {
+            at = at.AddMinutes(random.Next(5, 40));
+            events.Add(NewEvent(ticket, technicianId, TicketEventType.StatusChanged,
+                ticket.Status.ToString(), nameof(TicketStatus.InProgress), at));
+        }
+
+        ticket.FirstResponseAt ??= at;
+        at = at.AddMinutes(random.Next(45, 300));
+        Resolve(ticket, technicianId.Value, at, random, events);
+        CloseIfExpired(ticket, now, events);
+        ticket.UpdatedAt = ticket.ClosedAt ?? at;
+    }
+
+    /// <summary>Simulates one ticket's life from creation up to <paramref name="now"/>.</summary>
+    private static Ticket BuildTicket(
+        TicketSpec spec, string number, Category category, AppUser reporter, DemoStaff staff,
+        DateTimeOffset createdAt, DateTimeOffset now, Random random, List<TicketEvent> events)
+    {
+        var ticket = new Ticket
+        {
+            Id = Guid.NewGuid(),
+            TicketNumber = number,
+            Title = spec.Title,
+            Description = spec.Description,
+            CategoryId = category.Id,
+            Priority = spec.Priority,
+            Status = TicketStatus.Open,
+            ReporterId = reporter.Id,
+            CreatedAt = createdAt
+        };
+        events.Add(NewEvent(ticket, reporter.Id, TicketEventType.Created, null, number, createdAt));
+
+        // Older tickets are all finished; recent ones mixed.
+        var ageDays = (now - createdAt).TotalDays;
+        var roll = random.NextDouble();
+        var target = ageDays switch
+        {
+            < 75.0 / (24 * 60) => TicketStatus.Open, // keeps a live countdown in the queue
+            > 7 => TicketStatus.Resolved, // closed below once 7 days have passed
+            > 3 => roll < 0.80 ? TicketStatus.Resolved : TicketStatus.InProgress,
+            _ => roll < 0.35 ? TicketStatus.Resolved
+                 : roll < 0.70 ? TicketStatus.InProgress
+                 : TicketStatus.Open
+        };
+
+        // ~25% of handled tickets breach the response SLA.
+        var responseFactor = random.NextDouble() < 0.25
+            ? 1.1 + random.NextDouble()
+            : 0.15 + random.NextDouble() * 0.7;
+        var respondedAt = createdAt.AddMinutes(category.SlaResponseMinutes * responseFactor);
+        if (target == TicketStatus.Open || respondedAt > now)
+        {
+            return ticket; // nobody has picked it up yet
+        }
+
+        var technician = staff.Technicians[random.Next(staff.Technicians.Count)];
+        ticket.AssigneeId = technician.Id;
+        ticket.FirstResponseAt = respondedAt;
+        ticket.Status = TicketStatus.InProgress;
+        ticket.UpdatedAt = respondedAt;
+        events.Add(NewEvent(ticket, staff.Admin.Id, TicketEventType.Assigned, null, technician.FullName,
+            createdAt + (respondedAt - createdAt) * 0.6));
+        events.Add(NewEvent(ticket, technician.Id, TicketEventType.StatusChanged,
+            nameof(TicketStatus.Open), nameof(TicketStatus.InProgress), respondedAt));
+
+        // ~20% breach the resolution SLA.
+        var resolutionFactor = random.NextDouble() < 0.20
+            ? 1.1 + random.NextDouble() * 1.5
+            : 0.2 + random.NextDouble() * 0.7;
+        var resolvedAt = createdAt.AddMinutes(category.SlaResolutionMinutes * resolutionFactor);
+        if (resolvedAt <= respondedAt)
+        {
+            resolvedAt = respondedAt.AddMinutes(random.Next(30, 240));
+        }
+
+        if (target == TicketStatus.Resolved && resolvedAt <= now)
+        {
+            Resolve(ticket, technician.Id, resolvedAt, random, events);
+            CloseIfExpired(ticket, now, events);
+            ticket.UpdatedAt = ticket.ClosedAt ?? resolvedAt;
+        }
+
+        return ticket;
+    }
+
+    private static void Resolve(
+        Ticket ticket, Guid technicianId, DateTimeOffset at, Random random, List<TicketEvent> events)
+    {
+        ticket.Status = TicketStatus.Resolved;
+        ticket.ResolvedAt = at;
+        events.Add(NewEvent(ticket, technicianId, TicketEventType.StatusChanged,
+            nameof(TicketStatus.InProgress), nameof(TicketStatus.Resolved), at));
+
+        if (ticket.SatisfactionRating is null && random.NextDouble() < 0.6)
+        {
+            ticket.SatisfactionRating = (short)(random.NextDouble() < 0.75
+                ? random.Next(4, 6)
+                : random.Next(2, 4));
+            ticket.SatisfactionNote = ticket.SatisfactionRating >= 4
+                ? RatingNotes[random.Next(RatingNotes.Length)]
+                : null;
+        }
+    }
+
+    /// <summary>Mirrors the auto-close job: resolved for more than 7 days means closed.</summary>
+    private static void CloseIfExpired(Ticket ticket, DateTimeOffset now, List<TicketEvent> events)
+    {
+        var closedAt = ticket.ResolvedAt!.Value.AddDays(7);
+        if (closedAt > now)
+        {
+            return;
+        }
+
+        ticket.Status = TicketStatus.Closed;
+        ticket.ClosedAt = closedAt;
+        events.Add(NewEvent(ticket, null, TicketEventType.StatusChanged,
+            nameof(TicketStatus.Resolved), nameof(TicketStatus.Closed), closedAt));
+    }
+
+    private static async Task<(DemoStaff? Staff, List<AppUser> Employees)> LoadPeopleAsync(
+        AppDbContext db, CancellationToken ct)
+    {
+        // Demo accounts only: a visitor-made user must not show up in generated tickets.
+        var people = await (
+            from u in db.Users
+            join ur in db.UserRoles on u.Id equals ur.UserId
+            join r in db.Roles on ur.RoleId equals r.Id
+            where u.IsActive && u.Email!.EndsWith("@tiketin.local")
+            orderby u.Email
+            select new { User = u, Role = r.Name }).ToListAsync(ct);
+
+        List<AppUser> InRole(string role) => people.Where(p => p.Role == role).Select(p => p.User).ToList();
+
+        var admin = InRole("Admin").FirstOrDefault();
+        var technicians = InRole("Technician");
+        return (admin is null || technicians.Count == 0 ? null : new DemoStaff(admin, technicians),
+            InRole("Employee"));
     }
 
     private static TicketEvent NewEvent(

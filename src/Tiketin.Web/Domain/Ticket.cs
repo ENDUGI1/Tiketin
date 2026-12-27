@@ -33,6 +33,9 @@ public class Ticket
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
 
+    /// <summary>Optimistic concurrency token, mapped to the Postgres system column xmin.</summary>
+    public uint Version { get; set; }
+
     public ICollection<TicketComment> Comments { get; set; } = new List<TicketComment>();
     public ICollection<TicketAttachment> Attachments { get; set; } = new List<TicketAttachment>();
     public ICollection<TicketEvent> Events { get; set; } = new List<TicketEvent>();

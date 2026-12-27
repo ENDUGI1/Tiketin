@@ -3,13 +3,28 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Tiketin.Web.Data;
 using Tiketin.Web.Domain;
 
 namespace Tiketin.Web.Pages.Auth;
 
 [AllowAnonymous]
-public class LoginModel(SignInManager<AppUser> signInManager, UserManager<AppUser> userManager) : PageModel
+public class LoginModel(
+    SignInManager<AppUser> signInManager,
+    UserManager<AppUser> userManager,
+    IConfiguration configuration,
+    IHostEnvironment environment) : PageModel
 {
+    /// <summary>Demo hosts list their public accounts; real deployments never do.</summary>
+    public bool ShowDemoAccounts => DbSeeder.IsDemo(configuration, environment.IsDevelopment());
+
+    public static readonly (string Role, string Email)[] DemoAccounts =
+    [
+        ("Admin", "admin@tiketin.local"),
+        ("Teknisi", "bagus.prasetyo@tiketin.local"),
+        ("Karyawan", "andini.puspitasari@tiketin.local")
+    ];
+
     [BindProperty]
     public InputModel Input { get; set; } = new();
 

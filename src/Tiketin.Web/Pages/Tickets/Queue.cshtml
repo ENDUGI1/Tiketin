@@ -71,12 +71,12 @@ else
             <thead>
                 <tr>
                     <th>Nomor</th>
-                    <th style="width: 30%;">Judul</th>
+                    <th style="width: 30%; min-width: 220px;">Judul</th>
+                    <th>SLA</th>
                     <th>Kategori</th>
                     <th>Prioritas</th>
                     <th>Status</th>
                     <th>Teknisi</th>
-                    <th>SLA</th>
                     <th></th>
                 </tr>
             </thead>
@@ -94,14 +94,6 @@ else
                             <a href="/tickets/@t.Id">@t.Title</a>
                             <span class="text-3 text-xs" style="display: block;">@t.ReporterName</span>
                         </td>
-                        <td class="text-2">@t.CategoryName</td>
-                        <td><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
-                        <td>
-                            <span class="status @UiText.StatusCss(t.Status)">
-                                <span class="status__dot"></span>@UiText.StatusLabel(t.Status)
-                            </span>
-                        </td>
-                        <td class="text-2">@(t.AssigneeName ?? "-")</td>
                         <td>
                             @if (pendingClock is not null)
                             {
@@ -118,10 +110,19 @@ else
                                 </span>
                             }
                         </td>
+                        <td class="text-2">@t.CategoryName</td>
+                        <td><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
+                        <td>
+                            <span class="status @UiText.StatusCss(t.Status)">
+                                <span class="status__dot"></span>@UiText.StatusLabel(t.Status)
+                            </span>
+                        </td>
+                        <td class="text-2">@(t.AssigneeName ?? "-")</td>
                         <td>
                             @if (t.AssigneeName is null && t.Status != TicketStatus.Closed)
                             {
                                 <form method="post" asp-page-handler="Claim" asp-route-id="@t.Id" style="display:inline;">
+                                    <input type="hidden" name="version" value="@t.Version" />
                                     <button type="submit" class="btn btn--secondary btn--sm">Tangani</button>
                                 </form>
                             }

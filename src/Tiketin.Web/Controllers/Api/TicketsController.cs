@@ -144,15 +144,17 @@ public class TicketsController(ITicketService ticketService) : ControllerBase
     /// <response code="401">Not authenticated.</response>
     /// <response code="403">Caller is not staff.</response>
     /// <response code="404">Ticket does not exist.</response>
+    /// <response code="409">Ticket changed since the supplied `version` was read.</response>
     [HttpPatch("{id:guid}/status")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ChangeStatus(Guid id, ChangeStatusRequest request, CancellationToken ct)
     {
-        await ticketService.ChangeStatusAsync(Actor, id, request.Status, ct);
+        await ticketService.ChangeStatusAsync(Actor, id, request.Status, request.Version, ct);
         return NoContent();
     }
 
@@ -162,15 +164,17 @@ public class TicketsController(ITicketService ticketService) : ControllerBase
     /// <response code="401">Not authenticated.</response>
     /// <response code="403">Caller not allowed to assign this way.</response>
     /// <response code="404">Ticket does not exist.</response>
+    /// <response code="409">Ticket changed since the supplied `version` was read.</response>
     [HttpPatch("{id:guid}/assign")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Assign(Guid id, AssignTicketRequest request, CancellationToken ct)
     {
-        await ticketService.AssignAsync(Actor, id, request.AssigneeId, ct);
+        await ticketService.AssignAsync(Actor, id, request.AssigneeId, request.Version, ct);
         return NoContent();
     }
 
@@ -180,15 +184,17 @@ public class TicketsController(ITicketService ticketService) : ControllerBase
     /// <response code="401">Not authenticated.</response>
     /// <response code="403">Caller is not staff.</response>
     /// <response code="404">Ticket does not exist.</response>
+    /// <response code="409">Ticket changed since the supplied `version` was read.</response>
     [HttpPatch("{id:guid}/priority")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ChangePriority(Guid id, ChangePriorityRequest request, CancellationToken ct)
     {
-        await ticketService.ChangePriorityAsync(Actor, id, request.Priority, ct);
+        await ticketService.ChangePriorityAsync(Actor, id, request.Priority, request.Version, ct);
         return NoContent();
     }
 

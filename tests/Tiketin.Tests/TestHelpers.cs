@@ -1,3 +1,5 @@
+using Tiketin.Tests.Integration;
+
 namespace Tiketin.Tests;
 
 /// <summary>TimeProvider frozen at a fixed instant for deterministic assertions.</summary>
@@ -7,16 +9,17 @@ public sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
 }
 
 /// <summary>
-/// Skips integration tests on machines without Docker (Testcontainers needs it).
+/// Skips integration tests on machines with neither Docker (for Testcontainers) nor a
+/// Postgres server named in TIKETIN_TEST_POSTGRES.
 /// CI always has Docker, so these tests are never skipped there.
 /// </summary>
 public sealed class DockerRequiredFactAttribute : FactAttribute
 {
     public DockerRequiredFactAttribute()
     {
-        if (!DockerDetector.IsAvailable)
+        if (TiketinApiFactory.ExternalServer is null && !DockerDetector.IsAvailable)
         {
-            Skip = "Docker is not available on this machine.";
+            Skip = "Needs Docker, or a Postgres server in TIKETIN_TEST_POSTGRES.";
         }
     }
 }

@@ -58,7 +58,7 @@ src/Tiketin.Web
 ├── Controllers/Api/ REST API v1 (JWT)
 ├── Pages/           Razor Pages UI (cookie auth, Bahasa Indonesia)
 ├── Infrastructure/  cross-cutting: auth schemes, storage, email, markdown
-└── BackgroundJobs/  auto-close worker
+└── BackgroundJobs/  auto-close worker, demo refresh
 ```
 
 ```mermaid
@@ -107,8 +107,11 @@ Decisions worth calling out:
 - **SLA on read**: given `created_at`, `first_response_at`, `resolved_at`, and the
   category targets, SLA state is pure arithmetic. The queue, the ticket page, and the
   30-day report all call the same `SlaService.Compute`, so they can never disagree.
-- **Concurrency**: tickets carry a `xmin`-based optimistic concurrency token; concurrent
-  staff edits surface as a 409 instead of a silent lost update.
+- **Concurrency**: tickets use Postgres' `xmin` as an optimistic concurrency token, returned
+  as `version`. A status, assignment, or priority change that sends back an outdated
+  `version` is refused with a 409 (the pages always send it, and show the latest data with
+  an explanation); overlapping saves are caught even when no `version` is sent. Posting a
+  comment is never refused, but it does advance the `version`.
 
 ## Running locally
 
@@ -121,13 +124,18 @@ dotnet run --project src/Tiketin.Web
 
 First run applies migrations and seeds demo data (~40 tickets over 60 days, 8 KB
 articles, 12 users). Open http://localhost:5130 and log in — password for every demo
-account is `Tiketin123!`:
+account is `Tiketin123!`, and the login page has buttons that fill in a demo account:
 
 | Role | Account |
 | --- | --- |
 | Admin | `admin@tiketin.local` |
 | Technician | `bagus.prasetyo@tiketin.local` (also: `dewi.anggraini`, `yoga.firmansyah`) |
 | Employee | `andini.puspitasari@tiketin.local` (and 7 more) |
+
+Demo hosts (Development, or `SeedDemo=true`) stay current: when the newest demo ticket is
+over 12 hours old, a background job adds simulated tickets for the missing days (up to 60)
+and finishes demo tickets that were left open. It deletes nothing and leaves tickets
+created by visitors alone. Real deployments never run it.
 
 Sent emails land in Mailpit at http://localhost:8025.
 
@@ -165,8 +173,10 @@ dotnet test
   number formatting, KB slug generation. Pure, no I/O.
 - **Integration** — the real HTTP pipeline against PostgreSQL 16 via Testcontainers:
   ticket creation writes the audit event, cross-user access returns 403, illegal
-  transitions return 400 problem details. Skipped automatically when Docker isn't
-  available; CI (GitHub Actions) always runs them.
+  transitions return 400 problem details, stale edits return 409, and an abandoned demo
+  becomes current again. Without Docker, point `TIKETIN_TEST_POSTGRES` at a server whose
+  user may create databases (each run uses throwaway ones); with neither, they are
+  skipped. CI (GitHub Actions) always runs them.
 
 ## Deployment
 

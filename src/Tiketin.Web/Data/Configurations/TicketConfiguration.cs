@@ -20,6 +20,12 @@ public class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.Property(t => t.SatisfactionNote).HasMaxLength(300);
         builder.Property(t => t.CreatedAt).HasDefaultValueSql("now()");
 
+        builder.Property(t => t.Version)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
         builder.HasOne(t => t.Category)
             .WithMany(c => c.Tickets)
             .HasForeignKey(t => t.CategoryId)

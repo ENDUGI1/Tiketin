@@ -700,6 +700,14 @@
             }
           },
           {
+            "name": "Unassigned",
+            "in": "query",
+            "description": "When true, only tickets without a technician.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "Search",
             "in": "query",
             "description": "Matches ticket number, title, or description (case-insensitive).",
@@ -1299,6 +1307,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Ticket changed since the supplied `version` was read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1382,6 +1400,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Ticket changed since the supplied `version` was read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1458,6 +1486,16 @@
           },
           "404": {
             "description": "Ticket does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ticket changed since the supplied `version` was read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1617,6 +1655,11 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false,
@@ -1745,6 +1788,11 @@
         "properties": {
           "priority": {
             "$ref": "#/components/schemas/TicketPriority"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -1754,6 +1802,11 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/TicketStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2122,11 +2175,13 @@
           },
           "responseRate": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "resolutionRate": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2140,11 +2195,13 @@
           },
           "responseRate": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "resolutionRate": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "byCategory": {
             "type": "array",
@@ -2155,7 +2212,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "SLA attainment over the last 30 days, computed on read. A ticket counts toward\r\na clock once that clock has concluded (completed or past its deadline)."
+        "description": "SLA attainment over the last 30 days, computed on read. A ticket counts toward\r\na clock once that clock has concluded (completed or past its deadline). A rate is\r\nnull when no clock has concluded yet."
       },
       "SlaReportResponseApiResponse": {
         "type": "object",
@@ -2322,6 +2379,10 @@
             "format": "date-time",
             "nullable": true
           },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
           "comments": {
             "type": "array",
             "items": {
@@ -2458,6 +2519,10 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
