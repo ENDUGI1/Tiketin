@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tiketin.Web.Data;
 using Tiketin.Web.Domain;
+using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.BackgroundJobs;
 
@@ -11,6 +12,7 @@ namespace Tiketin.Web.BackgroundJobs;
 public class AutoCloseResolvedTicketsJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
+    IRealtimePublisher realtime,
     ILogger<AutoCloseResolvedTicketsJob> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -73,6 +75,7 @@ public class AutoCloseResolvedTicketsJob(
         }
 
         await db.SaveChangesAsync(ct);
+        await realtime.QueueChangedAsync();
         logger.LogInformation("Auto-closed {Count} resolved ticket(s)", expired.Count);
     }
 }

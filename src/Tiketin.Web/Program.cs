@@ -96,6 +96,8 @@ builder.Services.AddControllers();
 builder.Services.AddRazorPages();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddSignalR();
+builder.Services.AddTiketinRateLimits(builder.Configuration);
 
 // --- Application services ---
 builder.Services.AddSingleton(TimeProvider.System);
@@ -104,14 +106,26 @@ builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<ITicketNumberGenerator, TicketNumberGenerator>();
-builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
+builder.Services.AddSingleton<LocalFileStorage>();
+builder.Services.AddScoped<DatabaseFileStorage>();
+builder.Services.AddScoped<IFileStorage>(services =>
+    services.GetRequiredService<IConfiguration>()["Storage:Provider"] == "Database"
+        ? services.GetRequiredService<DatabaseFileStorage>()
+        : services.GetRequiredService<LocalFileStorage>());
+builder.Services.Configure<BusinessHoursOptions>(
+    builder.Configuration.GetSection(BusinessHoursOptions.SectionName));
+builder.Services.AddSingleton<BusinessCalendar>();
 builder.Services.AddSingleton<ISlaService, SlaService>();
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
-builder.Services.AddScoped<INotificationService, EmailNotificationService>();
+builder.Services.AddScoped<EmailNotifier>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<INotificationInbox, NotificationInbox>();
+builder.Services.AddSingleton<IRealtimePublisher, SignalRPublisher>();
 builder.Services.AddScoped<IUserDirectory, UserDirectory>();
 builder.Services.AddScoped<IKbService, KbService>();
 builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IReportExporter, ReportExporter>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddHostedService<Tiketin.Web.BackgroundJobs.AutoCloseResolvedTicketsJob>();
 builder.Services.AddHostedService<Tiketin.Web.BackgroundJobs.DemoRefreshJob>();
@@ -152,6 +166,8 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+UiText.UseTimeZone(app.Services.GetRequiredService<BusinessCalendar>().Zone);
+
 // TLS terminates at the reverse proxy on PaaS hosts; trust its scheme/IP headers
 // so https redirection and secure cookies behave.
 var forwardedHeaders = new ForwardedHeadersOptions
@@ -181,10 +197,12 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("EnableS
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapRazorPages();
+app.MapHub<TicketHub>(TicketHub.Path);
 
 // Migrate + seed on startup (skipped under integration tests, which manage the DB themselves).
 if (!app.Configuration.GetValue<bool>("SkipSeed"))

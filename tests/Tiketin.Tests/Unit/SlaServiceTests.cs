@@ -6,13 +6,14 @@ namespace Tiketin.Tests.Unit;
 
 public class SlaServiceTests
 {
-    private static readonly DateTimeOffset CreatedAt = new(2026, 7, 1, 8, 0, 0, TimeSpan.Zero);
+    // A Wednesday, 09:00 at the office, so these cases stay inside one working day.
+    private static readonly DateTimeOffset CreatedAt = new(2026, 7, 1, 9, 0, 0, TimeSpan.FromHours(8));
 
     // Category targets used throughout: respond in 60 minutes, resolve in 240.
     private const int ResponseMinutes = 60;
     private const int ResolutionMinutes = 240;
 
-    private static SlaService ServiceAt(DateTimeOffset now) => new(new FixedTimeProvider(now));
+    private static SlaService ServiceAt(DateTimeOffset now) => new(new FixedTimeProvider(now), TestCalendar.Office());
 
     [Fact]
     public void Response_met_when_first_response_is_before_the_deadline()
@@ -93,5 +94,18 @@ public class SlaServiceTests
 
         result.Response.Result.Should().Be(SlaResult.Met);
         result.Resolution.Result.Should().Be(SlaResult.PendingBreached);
+    }
+
+    [Fact]
+    public void A_ticket_from_friday_evening_is_not_late_on_saturday()
+    {
+        var fridayEvening = new DateTimeOffset(2026, 7, 3, 19, 0, 0, TimeSpan.FromHours(8));
+
+        var result = ServiceAt(fridayEvening.AddHours(20)).Compute(
+            fridayEvening, null, null, ResponseMinutes, ResolutionMinutes);
+
+        result.Response.Result.Should().Be(SlaResult.Pending);
+        // Monday 08:00 plus the 60-minute target.
+        result.Response.Deadline.Should().Be(new DateTimeOffset(2026, 7, 6, 9, 0, 0, TimeSpan.FromHours(8)));
     }
 }

@@ -4,10 +4,11 @@ using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.Services;
 
-public class EmailNotificationService(
+/// <summary>Email copies of notifications. A failed send is logged, never thrown.</summary>
+public class EmailNotifier(
     IEmailSender emailSender,
     IConfiguration configuration,
-    ILogger<EmailNotificationService> logger) : INotificationService
+    ILogger<EmailNotifier> logger)
 {
     private string BaseUrl => configuration["App:BaseUrl"]?.TrimEnd('/') ?? "http://localhost:5000";
 

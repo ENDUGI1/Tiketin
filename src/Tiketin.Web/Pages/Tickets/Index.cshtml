@@ -32,6 +32,7 @@
     <button type="submit" class="btn btn--secondary">Cari</button>
 </form>
 
+<div data-live-region="tickets">
 @if (Model.Tickets.Data.Count == 0)
 {
     <div class="empty">
@@ -50,7 +51,7 @@
 else
 {
     <div class="table-wrap">
-        <table class="table">
+        <table class="table table--stack">
             <thead>
                 <tr>
                     <th>Nomor</th>
@@ -64,17 +65,17 @@ else
             <tbody>
                 @foreach (var t in Model.Tickets.Data)
                 {
-                    <tr>
+                    <tr data-row="@t.Id">
                         <td><a class="mono text-sm" href="/tickets/@t.Id">@t.TicketNumber</a></td>
                         <td style="white-space: normal;"><a href="/tickets/@t.Id">@t.Title</a></td>
-                        <td class="text-2">@t.CategoryName</td>
-                        <td><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
-                        <td>
+                        <td data-label="Kategori" class="text-2">@t.CategoryName</td>
+                        <td data-label="Prioritas"><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
+                        <td data-label="Status">
                             <span class="status @UiText.StatusCss(t.Status)">
                                 <span class="status__dot"></span>@UiText.StatusLabel(t.Status)
                             </span>
                         </td>
-                        <td class="mono text-3 text-xs">@UiText.Timestamp(t.CreatedAt)</td>
+                        <td data-label="Dibuat" class="mono text-3 text-xs">@UiText.Timestamp(t.CreatedAt)</td>
                     </tr>
                 }
             </tbody>
@@ -102,3 +103,4 @@ else
         </div>
     }
 }
+</div>

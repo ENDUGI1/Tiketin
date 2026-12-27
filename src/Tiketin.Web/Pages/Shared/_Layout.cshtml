@@ -16,12 +16,18 @@
             @RenderBody()
         </main>
     </div>
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 }
 else
 {
     <main class="auth">
         @RenderBody()
     </main>
+}
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+    <script src="~/js/live.js" asp-append-version="true"></script>
 }
 @await RenderSectionAsync("Scripts", required: false)
 </body>

@@ -3,7 +3,7 @@ using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.Services;
 
-public class SlaService(TimeProvider clock) : ISlaService
+public class SlaService(TimeProvider clock, BusinessCalendar calendar) : ISlaService
 {
     public SlaComputation Compute(
         DateTimeOffset createdAt,
@@ -15,8 +15,8 @@ public class SlaService(TimeProvider clock) : ISlaService
         var now = clock.GetUtcNow();
 
         return new SlaComputation(
-            ComputeClock(createdAt.AddMinutes(slaResponseMinutes), firstResponseAt, now),
-            ComputeClock(createdAt.AddMinutes(slaResolutionMinutes), resolvedAt, now));
+            ComputeClock(calendar.AddWorkingMinutes(createdAt, slaResponseMinutes), firstResponseAt, now),
+            ComputeClock(calendar.AddWorkingMinutes(createdAt, slaResolutionMinutes), resolvedAt, now));
     }
 
     private static SlaClock ComputeClock(DateTimeOffset deadline, DateTimeOffset? completedAt, DateTimeOffset now)

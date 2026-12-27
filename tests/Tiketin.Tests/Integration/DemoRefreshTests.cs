@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tiketin.Web.Data;
 using Tiketin.Web.Domain;
+using Tiketin.Web.Services;
 using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Tests.Integration;
@@ -16,10 +17,11 @@ public class DemoRefreshTests(TiketinApiFactory factory) : IClassFixture<Tiketin
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var numbers = scope.ServiceProvider.GetRequiredService<ITicketNumberGenerator>();
         var reports = scope.ServiceProvider.GetRequiredService<IReportService>();
+        var calendar = scope.ServiceProvider.GetRequiredService<BusinessCalendar>();
         var now = DateTimeOffset.UtcNow;
         var seededAt = now.AddDays(-175);
 
-        await DemoDataSeeder.SeedAsync(db, seededAt);
+        await DemoDataSeeder.SeedAsync(db, calendar, seededAt);
         var seededIds = await db.Tickets.Select(t => t.Id).ToListAsync();
         var visitorTicket = new Ticket
         {
@@ -40,7 +42,7 @@ public class DemoRefreshTests(TiketinApiFactory factory) : IClassFixture<Tiketin
         // Nothing in the 30-day window: "no data", not 0%.
         (await reports.GetSlaReportAsync()).ResponseRate.Should().BeNull();
 
-        var added = await DemoDataSeeder.RefreshAsync(db, numbers, now);
+        var added = await DemoDataSeeder.RefreshAsync(db, numbers, calendar, now);
         db.ChangeTracker.Clear();
 
         added.Should().Be(68); // 60 days at one a day, six for a busy queue, two fresh ones
@@ -64,6 +66,6 @@ public class DemoRefreshTests(TiketinApiFactory factory) : IClassFixture<Tiketin
             && (t.ResolvedAt == null || t.ResolvedAt >= t.FirstResponseAt)
             && (t.ClosedAt == null || t.ClosedAt >= t.ResolvedAt));
 
-        (await DemoDataSeeder.RefreshAsync(db, numbers, now)).Should().Be(0, "the demo is current again");
+        (await DemoDataSeeder.RefreshAsync(db, numbers, calendar, now)).Should().Be(0, "the demo is current again");
     }
 }

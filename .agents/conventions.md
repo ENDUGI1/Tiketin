@@ -17,7 +17,8 @@ applicable rules from `.agents/skills/`. When a skill conflicts with the spec, t
   Swagger UI Development-only; `openapi.json` exported to repo.
 - xUnit + FluentAssertions + Testcontainers (Postgres) for integration tests.
 - Razor Pages + vanilla CSS (custom tokens) + vanilla JS. No Bootstrap, no Tailwind.
-- MailKit + SMTP (Mailtrap dev). Notifications: ticket assigned, ticket resolved.
+- MailKit + SMTP (Mailtrap dev). Emails: ticket assigned, ticket resolved.
+- SignalR for live updates (messages carry ids only). ClosedXML for the Excel export.
 - GitHub Actions CI (build + test). Multi-stage Dockerfile + docker-compose.prod.yml.
 
 ## Architecture
@@ -27,11 +28,13 @@ applicable rules from `.agents/skills/`. When a skill conflicts with the spec, t
 - List responses wrap as `{ data, meta }`; errors are RFC 7807 ProblemDetails.
 - Domain enums: `TicketStatus` (Open=1, InProgress=2, Resolved=3, Closed=4, Reopened=5),
   `TicketPriority` (Low=1..Critical=4), `TicketEventType`.
-- Infrastructure abstractions: `IFileStorage` (local disk `/storage`), `IEmailSender`,
+- Infrastructure abstractions: `IFileStorage` (local disk or database, `Storage:Provider`), `IEmailSender`,
   `ITicketNumberGenerator` (atomic per-month sequence, format `TKT-YYYYMM-0001`).
 - Background job: `AutoCloseResolvedTicketsJob` (IHostedService, hourly) closes tickets
   resolved > 7 days ago.
-- SLA breach is computed on-read, never stored.
+- SLA breach is computed on-read, never stored. Deadlines count working time only
+  (`BusinessCalendar`); never add SLA minutes to a timestamp directly.
+- After saving a ticket change, publish it through `IRealtimePublisher`.
 
 ## Business rules (enforced in services, covered by tests)
 - Status transitions: Open→InProgress|Resolved; InProgress→Resolved|Open; Resolved→Closed|Reopened;
@@ -54,7 +57,7 @@ applicable rules from `.agents/skills/`. When a skill conflicts with the spec, t
 - Empty state = one instruction sentence + one action button. No illustrations.
 - Only animations: 120ms hover transitions + subtle pulse on SLA breach.
   Respect `prefers-reduced-motion`.
-- Responsive down to 768px; mobile not a priority.
+- Responsive down to 375px. Data tables use `table--stack` with a `data-label` per cell.
 
 ## Applicable skill rules (from .agents/skills/)
 - No em-dash (—/–) anywhere in visible UI copy; use commas, periods, or hyphens.

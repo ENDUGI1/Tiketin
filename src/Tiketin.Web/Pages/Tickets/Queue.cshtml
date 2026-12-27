@@ -1,5 +1,6 @@
 @page "/queue"
 @model Tiketin.Web.Pages.Tickets.QueueModel
+@inject Tiketin.Web.Services.BusinessCalendar Calendar
 @{
     ViewData["Title"] = "Antrian";
     var statusOptions = new[]
@@ -15,7 +16,14 @@
 <div class="page-header">
     <div>
         <h1>Antrian</h1>
-        <p class="page-header__sub">Tiket aktif, urut prioritas. Kolom SLA menghitung mundur ke tenggat respon atau penyelesaian.</p>
+        <p class="page-header__sub">Tiket aktif, urut prioritas. Daftar ini diperbarui otomatis.</p>
+        <p class="page-header__sub">
+            SLA dihitung pada jam kerja, @UiText.WorkingHours(Calendar).
+            @if (!Calendar.IsWorkingTime(DateTimeOffset.UtcNow))
+            {
+                <span>Sekarang di luar jam kerja, tenggat berlanjut di hari kerja berikutnya.</span>
+            }
+        </p>
     </div>
 </div>
 
@@ -57,6 +65,7 @@
     </select>
 </form>
 
+<div data-live-region="queue">
 @if (Model.Rows.Count == 0)
 {
     <div class="empty">
@@ -67,7 +76,7 @@
 else
 {
     <div class="table-wrap">
-        <table class="table">
+        <table class="table table--stack">
             <thead>
                 <tr>
                     <th>Nomor</th>
@@ -88,13 +97,13 @@ else
                     var pendingClock = t.FirstResponseAt is null ? row.Sla.Response
                         : t.ResolvedAt is null ? row.Sla.Resolution
                         : null;
-                    <tr>
+                    <tr data-row="@t.Id">
                         <td><a class="mono text-sm" href="/tickets/@t.Id">@t.TicketNumber</a></td>
                         <td style="white-space: normal;">
                             <a href="/tickets/@t.Id">@t.Title</a>
                             <span class="text-3 text-xs" style="display: block;">@t.ReporterName</span>
                         </td>
-                        <td>
+                        <td data-label="SLA">
                             @if (pendingClock is not null)
                             {
                                 <span class="sla" data-sla-deadline="@pendingClock.Deadline.ToUnixTimeMilliseconds()"
@@ -110,14 +119,14 @@ else
                                 </span>
                             }
                         </td>
-                        <td class="text-2">@t.CategoryName</td>
-                        <td><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
-                        <td>
+                        <td data-label="Kategori" class="text-2">@t.CategoryName</td>
+                        <td data-label="Prioritas"><span class="@UiText.PriorityCss(t.Priority)">@UiText.PriorityLabel(t.Priority)</span></td>
+                        <td data-label="Status">
                             <span class="status @UiText.StatusCss(t.Status)">
                                 <span class="status__dot"></span>@UiText.StatusLabel(t.Status)
                             </span>
                         </td>
-                        <td class="text-2">@(t.AssigneeName ?? "-")</td>
+                        <td data-label="Teknisi" class="text-2">@(t.AssigneeName ?? "-")</td>
                         <td>
                             @if (t.AssigneeName is null && t.Status != TicketStatus.Closed)
                             {
@@ -154,6 +163,7 @@ else
         </div>
     }
 }
+</div>
 
 @section Scripts {
     <script src="~/js/sla-countdown.js" asp-append-version="true"></script>

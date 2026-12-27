@@ -11,6 +11,7 @@ namespace Tiketin.Web.Pages.Tickets;
 public class DetailModel(
     ITicketService ticketService,
     IUserDirectory userDirectory,
+    INotificationInbox inbox,
     TimeProvider clock) : PageModel
 {
     public TicketDetailResponse Ticket { get; private set; } = null!;
@@ -64,6 +65,7 @@ public class DetailModel(
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         await LoadAsync(id, ct);
+        await inbox.MarkTicketReadAsync(Actor.UserId, id, ct);
         return Page();
     }
 

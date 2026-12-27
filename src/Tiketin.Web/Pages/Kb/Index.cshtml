@@ -50,7 +50,7 @@
 else
 {
     <div class="table-wrap">
-        <table class="table">
+        <table class="table table--stack">
             <thead>
                 <tr>
                     <th style="width: 50%;">Judul</th>
@@ -68,12 +68,12 @@ else
                 {
                     <tr>
                         <td style="white-space: normal;"><a href="/kb/@a.Slug">@a.Title</a></td>
-                        <td class="text-2">@a.CategoryName</td>
-                        <td class="mono text-3 text-xs">@a.ViewCount</td>
-                        <td class="mono text-3 text-xs">@UiText.Timestamp(a.UpdatedAt ?? a.CreatedAt)</td>
+                        <td data-label="Kategori" class="text-2">@a.CategoryName</td>
+                        <td data-label="Dilihat" class="mono text-3 text-xs">@a.ViewCount</td>
+                        <td data-label="Diperbarui" class="mono text-3 text-xs">@UiText.Timestamp(a.UpdatedAt ?? a.CreatedAt)</td>
                         @if (Model.Actor.IsStaff)
                         {
-                            <td>
+                            <td data-label="Status">
                                 <span class="status @(a.IsPublished ? "status--resolved" : "status--closed")">
                                     <span class="status__dot"></span>@(a.IsPublished ? "Terbit" : "Draf")
                                 </span>

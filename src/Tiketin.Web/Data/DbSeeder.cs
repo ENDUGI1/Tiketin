@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Tiketin.Web.Domain;
+using Tiketin.Web.Services;
 
 namespace Tiketin.Web.Data;
 
@@ -45,7 +46,8 @@ public static class DbSeeder
             // Integration tests set SkipDemoSeed: they need users, not demo content.
             if (!configuration.GetValue<bool>("SkipDemoSeed"))
             {
-                await DemoDataSeeder.SeedAsync(db, DateTimeOffset.UtcNow);
+                await DemoDataSeeder.SeedAsync(
+                    db, services.GetRequiredService<BusinessCalendar>(), DateTimeOffset.UtcNow);
             }
         }
         else
@@ -143,8 +145,13 @@ public static class DbSeeder
 
         foreach (var (email, fullName, department, role) in users)
         {
-            if (await userManager.FindByEmailAsync(email) is not null)
+            if (await userManager.FindByEmailAsync(email) is { } existing)
             {
+                if (existing.LockoutEnabled)
+                {
+                    await userManager.SetLockoutEnabledAsync(existing, false);
+                }
+
                 continue;
             }
 
@@ -167,6 +174,9 @@ public static class DbSeeder
                     $"Failed seeding user {email}: {string.Join(", ", result.Errors.Select(e => e.Description))}");
             }
 
+            // The password is public, so locking out protects nothing and would let any
+            // visitor lock everyone else out of the demo.
+            await userManager.SetLockoutEnabledAsync(user, false);
             await userManager.AddToRoleAsync(user, role);
         }
     }

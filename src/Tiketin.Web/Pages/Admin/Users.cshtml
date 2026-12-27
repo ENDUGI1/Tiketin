@@ -25,7 +25,7 @@
 <details class="card" style="margin-bottom: calc(var(--space) * 4);" open="@Model.ShowCreateForm">
     <summary class="text-sm" style="font-weight: 500; cursor: pointer;">Tambah pengguna baru</summary>
     <form method="post" asp-page-handler="Create"
-          style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 calc(var(--space) * 4); margin-top: calc(var(--space) * 4); max-width: 640px;">
+          class="form-grid" style="margin-top: calc(var(--space) * 4); max-width: 640px;">
         <div class="field">
             <label class="field__label" asp-for="Create.FullName">Nama lengkap <span class="req">*</span></label>
             <input class="field__input" asp-for="Create.FullName" autocomplete="off" />
@@ -71,7 +71,7 @@
 </form>
 
 <div class="table-wrap">
-    <table class="table">
+    <table class="table table--stack">
         <thead>
             <tr>
                 <th>Nama</th>
@@ -87,10 +87,10 @@
             {
                 <tr>
                     <td>@u.FullName</td>
-                    <td class="text-2">@u.Email</td>
-                    <td class="text-2">@u.Department</td>
-                    <td>@u.Role</td>
-                    <td>
+                    <td data-label="Email" class="text-2">@u.Email</td>
+                    <td data-label="Departemen" class="text-2">@u.Department</td>
+                    <td data-label="Role">@u.Role</td>
+                    <td data-label="Status">
                         <span class="status @(u.IsActive ? "status--resolved" : "status--closed")">
                             <span class="status__dot"></span>@(u.IsActive ? "Aktif" : "Nonaktif")
                         </span>
