@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -18,6 +19,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<AppDbContext>(options => options
     .UseNpgsql(ConnectionStringNormalizer.Normalize(builder.Configuration.GetConnectionString("Default")))
     .UseSnakeCaseNamingConvention());
+
+// Keys that protect sign-in cookies and forms. Kept in the database because a restart
+// wipes a container's disk, which would sign everyone out and break open forms.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Tiketin")
+    .PersistKeysToDbContext<AppDbContext>();
 
 // --- Identity ---
 builder.Services

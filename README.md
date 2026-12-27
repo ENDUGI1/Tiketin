@@ -126,6 +126,8 @@ Decisions worth calling out:
   about internal notes, not even that one was written.
 - **Attachments** go to local disk or, with `Storage:Provider=Database`, to Postgres. The
   second is for hosts whose disk is wiped on restart; `Storage:MaxTotalMegabytes` caps it.
+- **Sign-ins survive restarts**: the keys behind cookies and form tokens live in Postgres,
+  not on the container's disk.
 
 ## Running locally
 
