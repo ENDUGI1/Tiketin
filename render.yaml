@@ -19,6 +19,9 @@ services:
       # The free tier's disk is wiped on every restart, so attachments go to Postgres.
       - key: Storage__Provider
         value: Database
+      # Render sits behind Cloudflare, which always overwrites this header.
+      - key: ClientIpHeader
+        value: CF-Connecting-IP
       - key: Jwt__SigningKey
         generateValue: true
       # Neon: Host=...;Database=...;Username=...;Password=...;SSL Mode=Require

@@ -174,6 +174,13 @@ var forwardedHeaders = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 };
+// Behind two proxies (Cloudflare, then the host) the last X-Forwarded-For entry is a
+// proxy, so visitors would share rate limits. Name a header the outer proxy always sets.
+if (app.Configuration["ClientIpHeader"] is { Length: > 0 } clientIpHeader)
+{
+    forwardedHeaders.ForwardedForHeaderName = clientIpHeader;
+}
+
 forwardedHeaders.KnownNetworks.Clear();
 forwardedHeaders.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeaders);
