@@ -31,7 +31,12 @@
     <div class="form-alert" role="alert">@Model.ErrorMessage</div>
 }
 
-<div style="display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: calc(var(--space) * 6); align-items: start;">
+<div class="notice" id="ticket-updated" hidden>
+    <span>Tiket ini baru saja diperbarui.</span>
+    <a class="btn btn--secondary btn--sm" href="/tickets/@t.Id">Muat ulang</a>
+</div>
+
+<div class="detail-grid" data-watch-ticket="@t.Id">
     <div class="stack-4">
 
         <div class="card">
@@ -267,7 +272,7 @@
             <div>
                 <dt class="text-xs text-3">Target SLA</dt>
                 <dd style="margin: 0;" class="text-xs text-2">
-                    Respon @t.SlaResponseMinutes mnt · Selesai @t.SlaResolutionMinutes mnt
+                    Respon @t.SlaResponseMinutes mnt · Selesai @t.SlaResolutionMinutes mnt (jam kerja)
                 </dd>
             </div>
         </dl>

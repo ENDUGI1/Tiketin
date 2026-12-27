@@ -1,3 +1,4 @@
+@inject Tiketin.Web.Services.Interfaces.INotificationInbox Inbox
 @{
     var currentPath = Context.Request.Path.Value ?? "/";
 
@@ -7,6 +8,7 @@
 
     var isAdmin = User.IsInRole("Admin");
     var isTechnician = User.IsInRole("Technician");
+    var unread = await Inbox.CountUnreadAsync(UserContext.FromPrincipal(User).UserId, Context.RequestAborted);
     var roleLabel = isAdmin ? "Admin" : isTechnician ? "Teknisi" : "Karyawan";
 }
 <aside class="sidebar">
@@ -17,7 +19,7 @@
     <nav class="sidebar__nav" aria-label="Navigasi utama">
         @if (isAdmin)
         {
-            <a class="sidebar__link" href="/admin" aria-current="@Current("/admin")">
+            <a class="sidebar__link" href="/admin" aria-current="@(currentPath.StartsWith("/admin/users", StringComparison.OrdinalIgnoreCase) ? null : Current("/admin"))">
                 @Icons.Render("layout-dashboard") Dashboard
             </a>
         }
@@ -32,6 +34,11 @@
         </a>
         <a class="sidebar__link" href="/kb" aria-current="@Current("/kb")">
             @Icons.Render("book-open") Knowledge Base
+        </a>
+        <a class="sidebar__link" href="/notifications" aria-current="@Current("/notifications")">
+            @Icons.Render("bell") Notifikasi
+            <span class="badge" id="unread-badge" hidden="@(unread == 0)"
+                  aria-label="belum dibaca">@(unread > 99 ? "99+" : unread)</span>
         </a>
         @if (isAdmin)
         {
@@ -48,7 +55,7 @@
         </div>
         <form method="post" asp-page="/Auth/Logout">
             <button type="submit" class="btn btn--ghost" style="width:100%; justify-content:flex-start;">
-                @Icons.Render("log-out") Keluar
+                @Icons.Render("log-out") <span>Keluar</span>
             </button>
         </form>
     </div>

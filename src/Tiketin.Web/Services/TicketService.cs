@@ -12,6 +12,7 @@ public class TicketService(
     ITicketNumberGenerator numberGenerator,
     IFileStorage fileStorage,
     INotificationService notifications,
+    IRealtimePublisher realtime,
     TimeProvider clock) : ITicketService
 {
     public const long MaxAttachmentBytes = 5 * 1024 * 1024;
@@ -54,6 +55,7 @@ public class TicketService(
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await realtime.TicketChangedAsync(ticket.Id);
 
         return await GetAsync(actor, ticket.Id, ct);
     }
@@ -253,6 +255,9 @@ public class TicketService(
                     t => stopsResponseClock ? t.FirstResponseAt ?? now : t.FirstResponseAt), ct);
         await transaction.CommitAsync(ct);
 
+        await notifications.TicketCommentedAsync(ticket, request.IsInternal, actor.UserId, ct);
+        await realtime.TicketChangedAsync(ticket.Id, staffOnly: request.IsInternal);
+
         var authorName = await db.Users
             .Where(u => u.Id == actor.UserId)
             .Select(u => u.FullName)
@@ -338,7 +343,9 @@ public class TicketService(
             }
         }
 
-        return (fileStorage.OpenRead(attachment.StoragePath), attachment.FileName, attachment.ContentType);
+        var content = await fileStorage.OpenReadAsync(attachment.StoragePath, ct)
+            ?? throw new NotFoundException("File lampiran sudah tidak tersedia di server.");
+        return (content, attachment.FileName, attachment.ContentType);
     }
 
     public async Task RateAsync(
@@ -366,6 +373,7 @@ public class TicketService(
         ticket.UpdatedAt = clock.GetUtcNow();
 
         await SaveTicketAsync(ct);
+        await realtime.TicketChangedAsync(ticket.Id);
     }
 
     public async Task<IReadOnlyList<TicketEventResponse>> GetEventsAsync(
@@ -407,8 +415,10 @@ public class TicketService(
 
         if (newStatus == TicketStatus.Resolved)
         {
-            await notifications.TicketResolvedAsync(ticket, ticket.Reporter, ct);
+            await notifications.TicketResolvedAsync(ticket, ticket.Reporter, actor.UserId, ct);
         }
+
+        await realtime.TicketChangedAsync(ticket.Id);
     }
 
     public async Task AssignAsync(
@@ -468,10 +478,12 @@ public class TicketService(
 
         await SaveTicketAsync(ct);
 
-        if (assignee is not null && assignee.Id != actor.UserId)
+        if (assignee is not null)
         {
-            await notifications.TicketAssignedAsync(ticket, assignee, ct);
+            await notifications.TicketAssignedAsync(ticket, assignee, actor.UserId, ct);
         }
+
+        await realtime.TicketChangedAsync(ticket.Id);
     }
 
     public async Task ChangePriorityAsync(
@@ -508,6 +520,7 @@ public class TicketService(
         });
 
         await SaveTicketAsync(ct);
+        await realtime.TicketChangedAsync(ticket.Id);
     }
 
     public async Task ReopenAsync(UserContext actor, Guid ticketId, CancellationToken ct = default)
@@ -546,6 +559,8 @@ public class TicketService(
         });
 
         await SaveTicketAsync(ct);
+        await notifications.TicketReopenedAsync(ticket, actor.UserId, ct);
+        await realtime.TicketChangedAsync(ticket.Id);
     }
 
     /// <summary>Applies a validated status change and its side effects. Does not save.</summary>
@@ -591,6 +606,9 @@ public class TicketService(
             CreatedAt = now
         });
     }
+
+    public async Task EnsureCanViewAsync(UserContext actor, Guid ticketId, CancellationToken ct = default)
+        => EnsureCanView(actor, await LoadTicketAsync(ticketId, ct));
 
     // ---------- helpers ----------
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tiketin.Web.Domain;
 using Tiketin.Web.Infrastructure;
+using Tiketin.Web.Services;
 using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.Data;
@@ -30,7 +31,7 @@ public static class DemoDataSeeder
     private record TicketSpec(string Title, string Description, string Category, TicketPriority Priority);
 
     public static async Task SeedAsync(
-        AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
+        AppDbContext db, BusinessCalendar calendar, DateTimeOffset now, CancellationToken ct = default)
     {
         if (await db.Tickets.AnyAsync(ct))
         {
@@ -59,7 +60,8 @@ public static class DemoDataSeeder
             var isFresh = i >= specs.Length - 3;
             var createdAt = isFresh
                 ? now.AddMinutes(-random.Next(10, 70))
-                : now.AddDays(-Math.Pow(random.NextDouble(), 2.2) * 60).AddMinutes(-random.Next(0, 540));
+                : DuringWorkingHours(calendar, () =>
+                    now.AddDays(-Math.Pow(random.NextDouble(), 2.2) * 60).AddMinutes(-random.Next(0, 540)));
 
             var yearMonth = createdAt.UtcDateTime.ToString("yyyyMM");
             monthCounters[yearMonth] = monthCounters.GetValueOrDefault(yearMonth) + 1;
@@ -67,7 +69,7 @@ public static class DemoDataSeeder
             tickets.Add(BuildTicket(
                 specs[i], TicketNumberGenerator.Format(yearMonth, monthCounters[yearMonth]),
                 categories[specs[i].Category], employees[random.Next(employees.Count)],
-                staff, createdAt, now, random, events));
+                staff, calendar, createdAt, now, random, events));
         }
 
         db.Tickets.AddRange(tickets);
@@ -96,7 +98,8 @@ public static class DemoDataSeeder
     /// </summary>
     /// <returns>Number of tickets added; 0 when the demo is still current.</returns>
     public static async Task<int> RefreshAsync(
-        AppDbContext db, ITicketNumberGenerator numbers, DateTimeOffset now, CancellationToken ct = default)
+        AppDbContext db, ITicketNumberGenerator numbers, BusinessCalendar calendar, DateTimeOffset now,
+        CancellationToken ct = default)
     {
         var specs = TicketSpecs();
         var titles = specs.Select(s => s.Title).ToList();
@@ -145,10 +148,10 @@ public static class DemoDataSeeder
             : now.AddDays(-MaxBackfillDays);
         var gap = now - backfillFrom;
         var createdTimes = Enumerable.Range(0, (int)gap.TotalDays)
-            .Select(_ => backfillFrom + gap * random.NextDouble())
+            .Select(_ => DuringWorkingHours(calendar, () => backfillFrom + gap * random.NextDouble()))
             // After a long gap, a few extra from the last two days keep the queue busy.
             .Concat(Enumerable.Range(0, gap > StaleAfter ? BusyQueueTickets : 0)
-                .Select(_ => now.AddHours(-random.Next(3, 48))))
+                .Select(_ => DuringWorkingHours(calendar, () => now.AddHours(-random.Next(3, 48)))))
             .Append(now.AddMinutes(-random.Next(5, 15)))
             .Append(now.AddMinutes(-random.Next(15, 25)))
             .Order()
@@ -161,12 +164,24 @@ public static class DemoDataSeeder
             db.Tickets.Add(BuildTicket(
                 spec, await numbers.NextAsync(createdTimes[i], ct),
                 categories[spec.Category], employees[random.Next(employees.Count)],
-                staff, createdTimes[i], now, random, events));
+                staff, calendar, createdTimes[i], now, random, events));
         }
 
         db.TicketEvents.AddRange(events);
         await db.SaveChangesAsync(ct);
         return createdTimes.Count;
+    }
+
+    /// <summary>People report problems at work: retries a random time until it is working time.</summary>
+    private static DateTimeOffset DuringWorkingHours(BusinessCalendar calendar, Func<DateTimeOffset> pick)
+    {
+        var at = pick();
+        for (var i = 0; i < 40 && !calendar.IsWorkingTime(at); i++)
+        {
+            at = pick();
+        }
+
+        return at;
     }
 
     /// <summary>Resolves a forgotten ticket a few hours after its last activity.</summary>
@@ -200,7 +215,7 @@ public static class DemoDataSeeder
     /// <summary>Simulates one ticket's life from creation up to <paramref name="now"/>.</summary>
     private static Ticket BuildTicket(
         TicketSpec spec, string number, Category category, AppUser reporter, DemoStaff staff,
-        DateTimeOffset createdAt, DateTimeOffset now, Random random, List<TicketEvent> events)
+        BusinessCalendar calendar, DateTimeOffset createdAt, DateTimeOffset now, Random random, List<TicketEvent> events)
     {
         var ticket = new Ticket
         {
@@ -233,7 +248,7 @@ public static class DemoDataSeeder
         var responseFactor = random.NextDouble() < 0.25
             ? 1.1 + random.NextDouble()
             : 0.15 + random.NextDouble() * 0.7;
-        var respondedAt = createdAt.AddMinutes(category.SlaResponseMinutes * responseFactor);
+        var respondedAt = calendar.AddWorkingMinutes(createdAt, category.SlaResponseMinutes * responseFactor);
         if (target == TicketStatus.Open || respondedAt > now)
         {
             return ticket; // nobody has picked it up yet
@@ -245,7 +260,7 @@ public static class DemoDataSeeder
         ticket.Status = TicketStatus.InProgress;
         ticket.UpdatedAt = respondedAt;
         events.Add(NewEvent(ticket, staff.Admin.Id, TicketEventType.Assigned, null, technician.FullName,
-            createdAt + (respondedAt - createdAt) * 0.6));
+            calendar.AddWorkingMinutes(createdAt, category.SlaResponseMinutes * responseFactor * 0.6)));
         events.Add(NewEvent(ticket, technician.Id, TicketEventType.StatusChanged,
             nameof(TicketStatus.Open), nameof(TicketStatus.InProgress), respondedAt));
 
@@ -253,10 +268,10 @@ public static class DemoDataSeeder
         var resolutionFactor = random.NextDouble() < 0.20
             ? 1.1 + random.NextDouble() * 1.5
             : 0.2 + random.NextDouble() * 0.7;
-        var resolvedAt = createdAt.AddMinutes(category.SlaResolutionMinutes * resolutionFactor);
+        var resolvedAt = calendar.AddWorkingMinutes(createdAt, category.SlaResolutionMinutes * resolutionFactor);
         if (resolvedAt <= respondedAt)
         {
-            resolvedAt = respondedAt.AddMinutes(random.Next(30, 240));
+            resolvedAt = calendar.AddWorkingMinutes(respondedAt, random.Next(30, 240));
         }
 
         if (target == TicketStatus.Resolved && resolvedAt <= now)

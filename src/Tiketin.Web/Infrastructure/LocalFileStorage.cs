@@ -35,10 +35,10 @@ public class LocalFileStorage : IFileStorage
         return key.Replace('\\', '/');
     }
 
-    public Stream OpenRead(string storagePath)
+    public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken ct = default)
     {
         var fullPath = Path.Combine(_root, storagePath.Replace('/', Path.DirectorySeparatorChar));
-        return File.OpenRead(fullPath);
+        return Task.FromResult<Stream?>(File.Exists(fullPath) ? File.OpenRead(fullPath) : null);
     }
 
     public Task DeleteAsync(string storagePath, CancellationToken ct = default)

@@ -28,7 +28,10 @@ the first visit after an idle period takes ~30-60 seconds to wake up.
   and a full audit timeline per ticket.
 - **SLA tracking computed on read** — response and resolution deadlines derive from the
   category's targets; the queue shows a per-second countdown that escalates from quiet
-  to warning to breach. No stored SLA state to drift or invalidate.
+  to warning to breach. Clocks run in working hours only (default Monday to Friday,
+  08:00-17:00 WITA, minus holidays). No stored SLA state to drift or invalidate.
+- **Live updates** over SignalR: the queue refreshes itself when a ticket changes, and an
+  open ticket says when someone else has updated it.
 - **Role-based access** (Employee / Technician / Admin) enforced in the service layer,
   not just the UI: employees only ever see their own tickets, technicians can't assign
   tickets to others, only admins manage users.
@@ -36,8 +39,14 @@ the first visit after an idle period takes ~30-60 seconds to wake up.
   GIN index), Markdown rendering (raw HTML disabled), drafts, and view counters.
 - **Admin reporting** — status/category totals, 30-day SLA attainment, technician
   performance, and a daily ticket trend chart (self-hosted Chart.js).
-- **Email notifications** on assignment and resolution (MailKit → Mailpit in dev),
-  designed to degrade gracefully: a failed send logs a warning, never fails the action.
+- **Excel export** of any period up to a year: tickets with SLA results, plus summaries per
+  category and technician (ClosedXML).
+- **Notifications** in the app (assigned, commented, resolved, reopened) with an unread
+  badge, and by email on assignment and resolution (MailKit → Mailpit in dev). A failed
+  notification logs a warning, never fails the action.
+- **Abuse protection**: per-minute limits on sign-in, API calls and form posts, and account
+  lockout after repeated wrong passwords on both the web and the API.
+- **Phone layout**: tables become cards and every page works at 375 px.
 - **Background job** auto-closes tickets resolved more than 7 days ago; a 5-point
   satisfaction rating gates on Resolved/Closed and feeds the reports.
 - **Dual auth**: Identity cookies for the web UI, JWT bearer (with refresh tokens) for
@@ -105,13 +114,18 @@ Decisions worth calling out:
   insert transaction — atomic under concurrency, no counter-row locking, resets monthly
   by construction.
 - **SLA on read**: given `created_at`, `first_response_at`, `resolved_at`, and the
-  category targets, SLA state is pure arithmetic. The queue, the ticket page, and the
+  category targets, SLA state is pure arithmetic over a `BusinessCalendar`. The queue, the ticket page, and the
   30-day report all call the same `SlaService.Compute`, so they can never disagree.
 - **Concurrency**: tickets use Postgres' `xmin` as an optimistic concurrency token, returned
   as `version`. A status, assignment, or priority change that sends back an outdated
   `version` is refused with a 409 (the pages always send it, and show the latest data with
   an explanation); overlapping saves are caught even when no `version` is sent. Posting a
   comment is never refused, but it does advance the `version`.
+- **Live messages carry ids, not data**: a page that hears about a change re-reads itself
+  through the normal routes, so access rules live in one place. Reporters are not told
+  about internal notes, not even that one was written.
+- **Attachments** go to local disk or, with `Storage:Provider=Database`, to Postgres. The
+  second is for hosts whose disk is wiped on restart; `Storage:MaxTotalMegabytes` caps it.
 
 ## Running locally
 
@@ -139,6 +153,10 @@ created by visitors alone. Real deployments never run it.
 
 Sent emails land in Mailpit at http://localhost:8025.
 
+Settings worth knowing in `appsettings.json`: `BusinessHours` (time zone, hours, working
+days, holidays as `MM-dd` or `yyyy-MM-dd`; holidays with moving dates must be added each
+year), `RateLimits`, and `Storage`.
+
 ## REST API
 
 Versioned under `/api/v1`, JWT bearer auth, list responses wrapped as `{ data, meta }`,
@@ -161,6 +179,10 @@ GET   /api/v1/tickets/{id}/events           audit timeline
 GET   /api/v1/kb/articles?search=...        full-text search
 POST  /api/v1/kb/articles                   staff CRUD + publish
 GET   /api/v1/reports/summary|sla|technicians|trends   admin
+GET   /api/v1/reports/export?from=&to=      admin, Excel workbook
+GET   /api/v1/notifications                 own notifications
+GET   /api/v1/notifications/unread-count
+POST  /api/v1/notifications/read-all
 ```
 
 ## Tests
@@ -169,12 +191,12 @@ GET   /api/v1/reports/summary|sla|technicians|trends   admin
 dotnet test
 ```
 
-- **Unit** — SLA computation (all clock states), the status transition table, ticket
+- **Unit** — SLA computation (all clock states), working-hours arithmetic, the status transition table, ticket
   number formatting, KB slug generation. Pure, no I/O.
 - **Integration** — the real HTTP pipeline against PostgreSQL 16 via Testcontainers:
   ticket creation writes the audit event, cross-user access returns 403, illegal
-  transitions return 400 problem details, stale edits return 409, and an abandoned demo
-  becomes current again. Without Docker, point `TIKETIN_TEST_POSTGRES` at a server whose
+  transitions return 400 problem details, stale edits return 409, live messages reach only
+  the right people, floods return 429, and an abandoned demo becomes current again. Without Docker, point `TIKETIN_TEST_POSTGRES` at a server whose
   user may create databases (each run uses throwaway ones); with neither, they are
   skipped. CI (GitHub Actions) always runs them.
 

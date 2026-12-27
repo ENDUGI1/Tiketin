@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using Tiketin.Tests.Integration;
+using Tiketin.Web.Services;
 
 namespace Tiketin.Tests;
 
@@ -6,6 +8,13 @@ namespace Tiketin.Tests;
 public sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
 {
     public override DateTimeOffset GetUtcNow() => now;
+}
+
+public static class TestCalendar
+{
+    /// <summary>Monday to Friday, 08:00-17:00 at UTC+8.</summary>
+    public static BusinessCalendar Office(params string[] holidays)
+        => new(Options.Create(new BusinessHoursOptions { Holidays = holidays }));
 }
 
 /// <summary>

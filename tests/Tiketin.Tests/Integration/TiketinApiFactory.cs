@@ -14,7 +14,7 @@ namespace Tiketin.Tests.Integration;
 /// database on the server in TIKETIN_TEST_POSTGRES. The app runs its own migrations
 /// and seeds roles, demo users, and categories on startup.
 /// </summary>
-public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     /// <summary>Connection string whose user may create databases; null means use Docker.</summary>
     public static string? ExternalServer { get; } =
@@ -33,6 +33,9 @@ public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLi
         .WithPassword("tiketin")
         .Build();
 
+    /// <summary>Extra configuration for tests that need a differently set up host.</summary>
+    protected virtual Dictionary<string, string?> Settings => [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(Environments.Development);
@@ -42,8 +45,11 @@ public sealed class TiketinApiFactory : WebApplicationFactory<Program>, IAsyncLi
             {
                 ["ConnectionStrings:Default"] = ConnectionString,
                 ["SkipDemoSeed"] = "true",
+                ["RateLimits:LoginPerMinute"] = "10000",
+                ["RateLimits:ApiPerMinute"] = "10000",
                 ["Jwt:SigningKey"] = "integration-test-signing-key-0123456789abcdef"
             });
+            config.AddInMemoryCollection(Settings);
         });
     }
 

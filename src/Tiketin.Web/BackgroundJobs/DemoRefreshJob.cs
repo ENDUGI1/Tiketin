@@ -1,4 +1,5 @@
 using Tiketin.Web.Data;
+using Tiketin.Web.Services;
 using Tiketin.Web.Services.Interfaces;
 
 namespace Tiketin.Web.BackgroundJobs;
@@ -12,6 +13,8 @@ public class DemoRefreshJob(
     IConfiguration configuration,
     IHostEnvironment environment,
     TimeProvider clock,
+    BusinessCalendar calendar,
+    IRealtimePublisher realtime,
     ILogger<DemoRefreshJob> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -34,9 +37,10 @@ public class DemoRefreshJob(
                 var added = await DemoDataSeeder.RefreshAsync(
                     scope.ServiceProvider.GetRequiredService<AppDbContext>(),
                     scope.ServiceProvider.GetRequiredService<ITicketNumberGenerator>(),
-                    clock.GetUtcNow(), stoppingToken);
+                    calendar, clock.GetUtcNow(), stoppingToken);
                 if (added > 0)
                 {
+                    await realtime.QueueChangedAsync();
                     logger.LogInformation("Demo refresh added {Count} ticket(s)", added);
                 }
             }

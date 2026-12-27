@@ -20,10 +20,25 @@ public class AuthService(
     public async Task<AuthResponse> LoginAsync(string email, string password, CancellationToken ct = default)
     {
         var user = await userManager.FindByEmailAsync(email);
-        if (user is null || !user.IsActive || !await userManager.CheckPasswordAsync(user, password))
+        if (user is null || !user.IsActive)
         {
             throw new ForbiddenException("Email atau kata sandi salah.");
         }
+
+        // Same lockout as the web login, or the API would be the way around it.
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            throw new ForbiddenException(
+                "Akun terkunci sementara karena terlalu banyak percobaan. Coba lagi beberapa menit.");
+        }
+
+        if (!await userManager.CheckPasswordAsync(user, password))
+        {
+            await userManager.AccessFailedAsync(user);
+            throw new ForbiddenException("Email atau kata sandi salah.");
+        }
+
+        await userManager.ResetAccessFailedCountAsync(user);
 
         return await IssueTokensAsync(user, ct);
     }

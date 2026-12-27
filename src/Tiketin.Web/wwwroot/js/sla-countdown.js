@@ -5,9 +5,6 @@
 (function () {
   "use strict";
 
-  var els = Array.prototype.slice.call(document.querySelectorAll("[data-sla-deadline]"));
-  if (!els.length) return;
-
   var WARN_WINDOW_MS = 60 * 60 * 1000; // warn within the last hour
 
   function format(ms) {
@@ -27,7 +24,8 @@
 
   function tick() {
     var now = Date.now();
-    els.forEach(function (el) {
+    // Queried on every tick because live updates replace the rows.
+    document.querySelectorAll("[data-sla-deadline]").forEach(function (el) {
       var deadline = parseInt(el.getAttribute("data-sla-deadline"), 10);
       var phase = el.getAttribute("data-sla-phase");
       var remaining = deadline - now;
@@ -48,4 +46,5 @@
 
   tick();
   setInterval(tick, 1000);
+  document.addEventListener("live:refreshed", tick);
 })();

@@ -4,7 +4,8 @@ namespace Tiketin.Web.Services.Interfaces;
 
 /// <summary>
 /// Computes SLA state on read. Nothing is stored: breach status is always derived
-/// from timestamps and the category's SLA targets, so it can never go stale.
+/// from timestamps, the category's SLA targets and the working calendar, so it can
+/// never go stale. Targets are working minutes: nights, weekends and holidays pause.
 /// </summary>
 public interface ISlaService
 {

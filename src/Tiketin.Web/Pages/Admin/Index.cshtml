@@ -13,9 +13,28 @@
         <h1>Dashboard</h1>
         <p class="page-header__sub">Ringkasan operasional helpdesk, bulan berjalan.</p>
     </div>
+    <form method="get" class="export-form">
+        <input type="hidden" name="handler" value="Export" />
+        <div>
+            <label class="field__help" for="export-from">Dari</label>
+            <input class="field__input" type="date" id="export-from" name="from" required
+                   value="@Model.ExportFrom.ToString("yyyy-MM-dd")" />
+        </div>
+        <div>
+            <label class="field__help" for="export-to">Sampai</label>
+            <input class="field__input" type="date" id="export-to" name="to" required
+                   value="@Model.ExportTo.ToString("yyyy-MM-dd")" />
+        </div>
+        <button type="submit" class="btn btn--secondary">@Icons.Render("download", 14) Unduh Excel</button>
+    </form>
 </div>
 
-<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--space) * 4); margin-bottom: calc(var(--space) * 6);">
+@if (Model.ExportError is not null)
+{
+    <div class="form-alert" role="alert">@Model.ExportError</div>
+}
+
+<div class="stat-grid">
     <div class="card">
         <p class="text-xs text-3">Tiket aktif</p>
         <p class="mono" style="font-size: 1.75rem; font-weight: 600;">@Model.ActiveTickets</p>
@@ -38,7 +57,7 @@
     </div>
 </div>
 
-<div style="display: grid; grid-template-columns: 3fr 2fr; gap: calc(var(--space) * 4); margin-bottom: calc(var(--space) * 6);">
+<div class="chart-grid">
     <div class="card">
         <p class="text-sm" style="font-weight: 500; margin-bottom: calc(var(--space) * 3);">Tiket masuk, 30 hari terakhir</p>
         <canvas id="trend-chart" height="110" role="img"
@@ -55,7 +74,7 @@
     <p class="text-sm" style="font-weight: 500; padding: calc(var(--space) * 4) calc(var(--space) * 4) calc(var(--space) * 2);">
         Performa teknisi
     </p>
-    <table class="table">
+    <table class="table table--stack">
         <thead>
             <tr>
                 <th>Teknisi</th>
@@ -70,10 +89,10 @@
             {
                 <tr>
                     <td>@tech.TechnicianName</td>
-                    <td class="mono">@tech.ResolvedCount</td>
-                    <td class="mono">@tech.ActiveCount</td>
-                    <td class="mono text-2">@(tech.AverageResolutionHours is { } h ? $"{h:0.#} jam" : "-")</td>
-                    <td class="mono text-2">@(tech.AverageRating is { } r ? $"{r:0.00} / 5" : "-")</td>
+                    <td data-label="Selesai" class="mono">@tech.ResolvedCount</td>
+                    <td data-label="Aktif" class="mono">@tech.ActiveCount</td>
+                    <td data-label="Rata-rata penyelesaian" class="mono text-2">@(tech.AverageResolutionHours is { } h ? $"{h:0.#} jam" : "-")</td>
+                    <td data-label="Rata-rata rating" class="mono text-2">@(tech.AverageRating is { } r ? $"{r:0.00} / 5" : "-")</td>
                 </tr>
             }
         </tbody>

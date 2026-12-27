@@ -1,6 +1,4 @@
 // Suggests knowledge-base articles while the user types a ticket title.
-// Endpoint /api/v1/kb/articles?search= ships in a later milestone; until then
-// the fetch 404s silently and the panel stays hidden.
 (function () {
   "use strict";
 

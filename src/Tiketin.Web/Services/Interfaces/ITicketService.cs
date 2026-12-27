@@ -16,6 +16,10 @@ public interface ITicketService
     /// <exception cref="Domain.ForbiddenException">Employee requesting someone else's ticket.</exception>
     Task<TicketDetailResponse> GetAsync(UserContext actor, Guid ticketId, CancellationToken ct = default);
 
+    /// <summary>Checks access without loading the ticket's content.</summary>
+    /// <exception cref="Domain.ForbiddenException">Employee asking about someone else's ticket.</exception>
+    Task EnsureCanViewAsync(UserContext actor, Guid ticketId, CancellationToken ct = default);
+
     /// <summary>Adds a comment. First non-internal staff comment stamps first_response_at.</summary>
     Task<CommentResponse> AddCommentAsync(UserContext actor, Guid ticketId, AddCommentRequest request, CancellationToken ct = default);
 

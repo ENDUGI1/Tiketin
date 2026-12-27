@@ -1,0 +1,58 @@
+@page "/notifications"
+@model Tiketin.Web.Pages.NotificationsModel
+@{
+    ViewData["Title"] = "Notifikasi";
+}
+<div class="page-header">
+    <div>
+        <h1>Notifikasi</h1>
+        <p class="page-header__sub">Kabar tentang tiket Anda dan tiket yang Anda tangani.</p>
+    </div>
+    @if (Model.Notifications.Data.Any(n => !n.IsRead))
+    {
+        <form method="post" asp-page-handler="ReadAll">
+            <button type="submit" class="btn btn--secondary">@Icons.Render("check", 14) Tandai semua dibaca</button>
+        </form>
+    }
+</div>
+
+<div data-live-region="notifications">
+    @if (Model.Notifications.Data.Count == 0)
+    {
+        <div class="empty">
+            <p>Belum ada notifikasi. Kabar baru akan muncul di sini.</p>
+            <a class="btn btn--secondary" href="/">Kembali ke beranda</a>
+        </div>
+    }
+    else
+    {
+        <div class="card" style="padding: 0;">
+            @foreach (var n in Model.Notifications.Data)
+            {
+                <a class="notification @(n.IsRead ? "" : "notification--unread")" href="/tickets/@n.TicketId">
+                    <span class="notification__dot" aria-hidden="true"></span>
+                    <span class="notification__body">
+                        <span class="text-sm">@UiText.NotificationLabel(n.Type)@(n.IsRead ? "" : ", belum dibaca")</span>
+                        <span class="text-2 text-sm"><span class="mono">@n.TicketNumber</span> @n.TicketTitle</span>
+                    </span>
+                    <span class="mono text-xs text-3">@UiText.Timestamp(n.CreatedAt)</span>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@if (Model.Notifications.Meta.TotalPages > 1)
+{
+    <div class="flex" style="margin-top: calc(var(--space) * 4); justify-content: flex-end;">
+        <span class="text-3 text-xs mono">Hal @Model.Notifications.Meta.Page / @Model.Notifications.Meta.TotalPages</span>
+        @if (Model.Notifications.Meta.Page > 1)
+        {
+            <a class="btn btn--secondary btn--sm" href="/notifications?p=@(Model.Notifications.Meta.Page - 1)">Sebelumnya</a>
+        }
+        @if (Model.Notifications.Meta.Page < Model.Notifications.Meta.TotalPages)
+        {
+            <a class="btn btn--secondary btn--sm" href="/notifications?p=@(Model.Notifications.Meta.Page + 1)">Berikutnya</a>
+        }
+    </div>
+}
